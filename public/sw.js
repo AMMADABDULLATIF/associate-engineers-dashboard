@@ -1,5 +1,5 @@
-/* ASSOCIATE ENGINEERS PWA Service Worker — Offline First Shell, Vite Chunk Cache & CDN Asset Cache */
-const CACHE_NAME = 'associate-engineers-v50';
+/* ASSOCIATE ENGINEERS PWA Service Worker — Offline Shell & Static Asset Cache (Never Caches Firebase/Google Auth APIs) */
+const CACHE_NAME = 'associate-engineers-v52';
 
 const PRECACHE_ASSETS = [
   '/',
@@ -10,9 +10,18 @@ const PRECACHE_ASSETS = [
   'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css',
   'https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js',
   'https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js',
+  'https://www.gstatic.com/firebasejs/10.8.0/firebase-app-check-compat.js',
   'https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js',
   'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'
+];
+
+const STATIC_CDN_ALLOWLIST = [
+  'cdnjs.cloudflare.com',
+  'cdn.jsdelivr.net',
+  'www.gstatic.com',
+  'fonts.googleapis.com',
+  'fonts.gstatic.com'
 ];
 
 self.addEventListener('install', event => {
@@ -55,40 +64,48 @@ self.addEventListener('message', event => {
   }
 });
 
+function isCacheableStaticRequest(url) {
+  if (url.origin === self.location.origin) {
+    // Never intercept Firebase Auth helper endpoints or Vite dev endpoints
+    if (
+      url.pathname.startsWith('/__/') ||
+      url.pathname.startsWith('/api/') ||
+      url.pathname.startsWith('/src/') ||
+      url.pathname.startsWith('/@vite') ||
+      url.pathname.startsWith('/@react-refresh') ||
+      url.pathname.startsWith('/@fs/') ||
+      url.pathname.startsWith('/node_modules/')
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  // Only cache explicit static frontend library/font CDNs (never Google Auth, Token, or Firestore APIs)
+  if (url.hostname === 'www.gstatic.com') {
+    return url.pathname.startsWith('/firebasejs/');
+  }
+  return STATIC_CDN_ALLOWLIST.includes(url.hostname);
+}
+
 self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
 
-  // Let Vite dev modules & HMR endpoints pass straight to network
-  if (
-    url.origin === self.location.origin &&
-    (url.pathname.startsWith('/src/') ||
-      url.pathname.startsWith('/@vite') ||
-      url.pathname.startsWith('/@react-refresh') ||
-      url.pathname.startsWith('/@fs/') ||
-      url.pathname.startsWith('/node_modules/'))
-  ) {
+  // Let Firebase Auth / Token / Firestore / Google OAuth / API calls bypass SW completely
+  if (!isCacheableStaticRequest(url)) {
     return;
   }
 
-  // Let Firestore / Google API requests pass through directly
-  if (
-    url.hostname.includes('firestore.googleapis.com') ||
-    url.hostname.includes('identitytoolkit.googleapis.com') ||
-    url.hostname.includes('firebaseio.com')
-  ) {
-    return;
-  }
-
-  // 1. Navigation requests: App Shell (Network-first with quick fallback for instant offline launch)
+  // 1. Navigation requests: Network-first with cached shell fallback
   if (request.mode === 'navigate') {
     event.respondWith(
       (async () => {
         try {
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 1400);
+          const timer = setTimeout(() => controller.abort(), 3500);
           const networkResponse = await fetch(request, { signal: controller.signal });
           clearTimeout(timer);
           if (networkResponse && networkResponse.ok) {
@@ -98,7 +115,7 @@ self.addEventListener('fetch', event => {
             return networkResponse;
           }
         } catch (_) {
-          // Offline or slow network — serve cached shell immediately
+          // Offline or slow network — serve cached shell
         }
 
         const cached =
@@ -117,10 +134,10 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // 2. Cache-First for hashed Vite JS/CSS chunks (/assets/*), fonts, icons, and CDN scripts
+  // 2. Cache-First ONLY for static same-origin assets and whitelisted CDN libraries (exact URL match)
   event.respondWith(
     (async () => {
-      const cached = await caches.match(request, { ignoreSearch: true });
+      const cached = await caches.match(request);
       if (cached) return cached;
 
       try {

@@ -1,0 +1,185 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function metaExists() {
+      return exists(/databases/$(database)/documents/companyConfig/security_meta);
+    }
+
+    function isOwnerGoogleAuth() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && metaExists()
+        && get(/databases/$(database)/documents/companyConfig/security_meta).data.ownerEmail is string
+        && request.auth.token.email.lower() == get(/databases/$(database)/documents/companyConfig/security_meta).data.ownerEmail.lower();
+    }
+
+    function isMasterKey(keyHash) {
+      return exists(/databases/$(database)/documents/companyAuth/$(keyHash))
+        && get(/databases/$(database)/documents/companyAuth/$(keyHash)).data.role == 'master'
+        && get(/databases/$(database)/documents/companyAuth/$(keyHash)).data.active == true;
+    }
+
+    function isSetupOrMasterKey(keyHash) {
+      return exists(/databases/$(database)/documents/companyAuth/$(keyHash))
+        && get(/databases/$(database)/documents/companyAuth/$(keyHash)).data.active == true
+        && get(/databases/$(database)/documents/companyAuth/$(keyHash)).data.role in ['setup', 'master'];
+    }
+
+    function hasValidSiteSession(siteId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/sites/$(siteId)/sessions/$(request.auth.uid))
+        && (
+          exists(/databases/$(database)/documents/sites/$(siteId)/accessKeys/$(get(/databases/$(database)/documents/sites/$(siteId)/sessions/$(request.auth.uid)).data.keyHash))
+          || isMasterKey(get(/databases/$(database)/documents/sites/$(siteId)/sessions/$(request.auth.uid)).data.keyHash)
+        );
+    }
+
+    function hasSiteAccess(siteId) {
+      return isOwnerGoogleAuth() || hasValidSiteSession(siteId);
+    }
+
+    // 1. Company Security Metadata (stores only initialized flag + owner recovery email)
+    match /companyConfig/security_meta {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && !metaExists()
+        && request.resource.data.initialized == true
+        && request.resource.data.ownerEmail is string
+        && request.resource.data.ownerEmail.size() >= 5;
+      allow update: if isOwnerGoogleAuth();
+      allow delete: if false;
+    }
+
+    // 2. Owner-only vault storing active hash pointers for clean rotation
+    match /companyVault/hashes {
+      allow create: if isSignedIn() && !metaExists();
+      allow read, update, delete: if isOwnerGoogleAuth();
+    }
+
+    // 3. Cryptographic Company Auth Keys (Master Passcode + Setup Code hashes)
+    match /companyAuth/{keyHash} {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && (!metaExists() || isOwnerGoogleAuth())
+        && request.resource.data.active == true
+        && request.resource.data.role in ['master', 'setup'];
+      allow update, delete: if isOwnerGoogleAuth();
+    }
+
+    // 4. Site existence registry by exact ID only (contains zero supervisor names or secrets)
+    match /siteRegistry/{siteId} {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && request.resource.data.id == siteId
+        && request.resource.data.accessLocked == true
+        && exists(/databases/$(database)/documents/sites/$(siteId))
+        && !('setupProofHash' in request.resource.data);
+      allow update: if hasSiteAccess(siteId);
+      allow delete: if false;
+    }
+
+    // 5. Construction Sites & Protected Subcollections
+    match /sites/{siteId} {
+      allow get: if hasSiteAccess(siteId)
+        || (isSignedIn() && resource.data.accessLocked != true);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && request.resource.data.id == siteId
+        && request.resource.data.name is string
+        && request.resource.data.supervisor is string
+        && request.resource.data.accessLocked == true
+        && (
+          isOwnerGoogleAuth()
+          || (request.resource.data.setupProofHash is string && isSetupOrMasterKey(request.resource.data.setupProofHash))
+        );
+      allow update: if isOwnerGoogleAuth()
+        || (hasSiteAccess(siteId) && request.resource.data.id == resource.data.id)
+        || (
+          isSignedIn()
+          && resource.data.accessLocked != true
+          && request.resource.data.accessLocked == true
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.supervisor == resource.data.supervisor
+          && request.resource.data.setupProofHash is string
+          && isSetupOrMasterKey(request.resource.data.setupProofHash)
+        );
+      allow delete: if false;
+
+      // Per-site active key pointer (readable/writable only by authorized site session / Owner)
+      match /security/meta {
+        allow read, write: if hasSiteAccess(siteId);
+      }
+
+      // Per-site hashed access keys (cannot be listed; existence proves knowledge of Site Access Code)
+      match /accessKeys/{keyHash} {
+        allow get: if isSignedIn();
+        allow list: if false;
+        allow create: if isSignedIn()
+          && request.resource.data.active == true
+          && (
+            isOwnerGoogleAuth()
+            || hasSiteAccess(siteId)
+            || (request.resource.data.setupProofHash is string && isSetupOrMasterKey(request.resource.data.setupProofHash))
+          );
+        allow update, delete: if hasSiteAccess(siteId);
+      }
+
+      // Session proof linking authenticated UID to a verified Site Key or Master Key
+      match /sessions/{uid} {
+        allow get: if isSignedIn() && request.auth.uid == uid;
+        allow list: if false;
+        allow create, update: if isSignedIn()
+          && request.auth.uid == uid
+          && request.resource.data.keyHash is string
+          && (
+            exists(/databases/$(database)/documents/sites/$(siteId)/accessKeys/$(request.resource.data.keyHash))
+            || isMasterKey(request.resource.data.keyHash)
+          );
+        allow delete: if isSignedIn() && request.auth.uid == uid;
+      }
+
+      // Daily Logs
+      match /logs/{logId} {
+        allow read: if hasSiteAccess(siteId);
+        allow create, update: if hasSiteAccess(siteId)
+          && request.resource.data.date is string
+          && request.resource.data.supervisor is string;
+        allow delete: if hasSiteAccess(siteId);
+      }
+
+      // Plant & Machinery
+      match /machinery/{machineryId} {
+        allow read: if hasSiteAccess(siteId);
+        allow create, update: if hasSiteAccess(siteId)
+          && request.resource.data.date is string
+          && request.resource.data.name is string;
+        allow delete: if hasSiteAccess(siteId);
+      }
+
+      // Project Milestones
+      match /milestones/{milestoneId} {
+        allow read: if hasSiteAccess(siteId);
+        allow create, update: if hasSiteAccess(siteId)
+          && request.resource.data.name is string;
+        allow delete: if hasSiteAccess(siteId);
+      }
+
+      // Site Store & Materials
+      match /materials/{materialId} {
+        allow read: if hasSiteAccess(siteId);
+        allow create, update: if hasSiteAccess(siteId)
+          && request.resource.data.date is string
+          && request.resource.data.materialName is string;
+        allow delete: if hasSiteAccess(siteId);
+      }
+    }
+  }
+}

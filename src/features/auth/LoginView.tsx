@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { isEmbeddedIframe } from '../../services/firebase';
 import type { SiteRecord } from '../../types';
 
 type AuthViewMode =
@@ -29,6 +30,7 @@ export const LoginView: React.FC = () => {
     completeLegacySiteUpgrade,
     verifyOwnerGoogle,
     checkPendingGoogleOwner,
+    cancelOwnerRecovery,
     completeOwnerCodeReset,
     clearDeviceMemory,
   } = useApp();
@@ -38,6 +40,10 @@ export const LoginView: React.FC = () => {
   const [username, setUsername] = useState('');
   const [accessCode, setAccessCode] = useState('');
   const [showMainCode, setShowMainCode] = useState(false);
+
+  // Separate state for Register New Site so it never bleeds from main login
+  const [regSiteName, setRegSiteName] = useState('');
+  const [regSupervisorName, setRegSupervisorName] = useState('');
 
   // First-time Owner setup state
   const [ownerEmail, setOwnerEmail] = useState('ammadrj18@gmail.com');
@@ -61,6 +67,9 @@ export const LoginView: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const activeRequestIdRef = useRef(0);
+  const loginAbortRef = useRef<AbortController | null>(null);
 
   // Auto-open First-Time Security Setup if online + Firebase ready + company security isn't locked yet
   useEffect(() => {
@@ -106,19 +115,64 @@ export const LoginView: React.FC = () => {
     setInfoMsg(null);
   };
 
+  const invalidatePendingRequests = () => {
+    activeRequestIdRef.current += 1;
+    if (loginAbortRef.current) {
+      loginAbortRef.current.abort();
+      loginAbortRef.current = null;
+    }
+    setSubmitting(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (loginAbortRef.current) {
+        loginAbortRef.current.abort();
+      }
+    };
+  }, []);
+
   const openRegisterNewMode = () => {
+    invalidatePendingRequests();
+    cancelOwnerRecovery();
     resetMessages();
+    setRegSiteName('');
+    setRegSupervisorName('');
     setSetupCodeInput('');
     setNewSiteCodeInput('');
     setMode('register_new');
   };
 
+  const openOwnerRecoveryMode = () => {
+    invalidatePendingRequests();
+    resetMessages();
+    setVerifiedOwnerEmail(null);
+    setMasterCodeInput('');
+    setSetupCodeInput('');
+    setMode('owner_recovery');
+    if (isOnline && !securityStatus.meta?.ownerEmail) {
+      void refreshSecurityMeta();
+    }
+  };
+
   const handleMainLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     resetMessages();
+    const reqId = ++activeRequestIdRef.current;
+    if (loginAbortRef.current) {
+      loginAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    loginAbortRef.current = controller;
     setSubmitting(true);
     try {
-      const result = await loginWithAccessCode(siteName, username, accessCode);
+      const result = await loginWithAccessCode(
+        siteName,
+        username,
+        accessCode,
+        controller.signal
+      );
+      if (reqId !== activeRequestIdRef.current) return;
       if (result.ok) {
         void refreshSecurityMeta();
         return;
@@ -130,6 +184,8 @@ export const LoginView: React.FC = () => {
           'One-time Owner activation needed before anyone can log in.'
         );
       } else if (result.action === 'register_new') {
+        setRegSiteName(result.siteName);
+        setRegSupervisorName(result.username);
         setSetupCodeInput('');
         setNewSiteCodeInput(accessCode.trim());
         setMode('register_new');
@@ -144,17 +200,20 @@ export const LoginView: React.FC = () => {
         setInfoMsg(
           `Existing site "${result.site.name}" found. Lock it once with Company Setup / Master Code — all past data stays intact.`
         );
-      } else {
+      } else if (result.error) {
         setErrorMsg(result.error);
       }
     } finally {
-      setSubmitting(false);
+      if (reqId === activeRequestIdRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 
   const handleFirstTimeSetup = async (e: React.FormEvent) => {
     e.preventDefault();
     resetMessages();
+    const reqId = ++activeRequestIdRef.current;
     setSubmitting(true);
     try {
       const err = await completeFirstTimeSetup({
@@ -162,6 +221,7 @@ export const LoginView: React.FC = () => {
         masterCode: masterCodeInput,
         setupCode: setupCodeInput,
       });
+      if (reqId !== activeRequestIdRef.current) return;
       if (err) {
         setErrorMsg(err);
       } else {
@@ -173,30 +233,36 @@ export const LoginView: React.FC = () => {
         );
       }
     } finally {
-      setSubmitting(false);
+      if (reqId === activeRequestIdRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 
   const handleRegisterNewSite = async (e: React.FormEvent) => {
     e.preventDefault();
     resetMessages();
-    if (!siteName.trim() || !username.trim()) {
+    if (!regSiteName.trim() || !regSupervisorName.trim()) {
       setErrorMsg('Please enter both New Site Name and Assigned Supervisor Name.');
       return;
     }
+    const reqId = ++activeRequestIdRef.current;
     setSubmitting(true);
     try {
       const err = await completeNewSiteRegistration({
-        siteName,
-        supervisorName: username,
+        siteName: regSiteName,
+        supervisorName: regSupervisorName,
         setupCode: setupCodeInput,
         siteAccessCode: newSiteCodeInput,
       });
+      if (reqId !== activeRequestIdRef.current) return;
       if (err) {
         setErrorMsg(err);
       }
     } finally {
-      setSubmitting(false);
+      if (reqId === activeRequestIdRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 
@@ -204,6 +270,7 @@ export const LoginView: React.FC = () => {
     e.preventDefault();
     if (!pendingLegacySite) return;
     resetMessages();
+    const reqId = ++activeRequestIdRef.current;
     setSubmitting(true);
     try {
       const err = await completeLegacySiteUpgrade({
@@ -212,19 +279,24 @@ export const LoginView: React.FC = () => {
         setupOrMasterCode: setupCodeInput,
         newSiteAccessCode: newSiteCodeInput,
       });
+      if (reqId !== activeRequestIdRef.current) return;
       if (err) {
         setErrorMsg(err);
       }
     } finally {
-      setSubmitting(false);
+      if (reqId === activeRequestIdRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 
-  const handleVerifyOwnerGoogle = async () => {
+  const handleVerifyOwnerGoogle = async (preferRedirect = false) => {
     resetMessages();
+    const reqId = ++activeRequestIdRef.current;
     setSubmitting(true);
     try {
-      const res = await verifyOwnerGoogle();
+      const res = await verifyOwnerGoogle(preferRedirect);
+      if (reqId !== activeRequestIdRef.current) return;
       if (res.ok) {
         setVerifiedOwnerEmail(res.email);
         setRecoveryOwnerEmail(res.email);
@@ -238,13 +310,16 @@ export const LoginView: React.FC = () => {
         }
       }
     } finally {
-      setSubmitting(false);
+      if (reqId === activeRequestIdRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 
   const handleOwnerCodeReset = async (e: React.FormEvent) => {
     e.preventDefault();
     resetMessages();
+    const reqId = ++activeRequestIdRef.current;
     setSubmitting(true);
     try {
       const err = await completeOwnerCodeReset({
@@ -252,6 +327,7 @@ export const LoginView: React.FC = () => {
         newSetupCode: setupCodeInput,
         newOwnerEmail: recoveryOwnerEmail,
       });
+      if (reqId !== activeRequestIdRef.current) return;
       if (err) {
         setErrorMsg(err);
       } else {
@@ -266,11 +342,15 @@ export const LoginView: React.FC = () => {
         );
       }
     } finally {
-      setSubmitting(false);
+      if (reqId === activeRequestIdRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 
   const backToLogin = () => {
+    invalidatePendingRequests();
+    cancelOwnerRecovery();
     resetMessages();
     setPendingLegacySite(null);
     setVerifiedOwnerEmail(null);
@@ -278,6 +358,8 @@ export const LoginView: React.FC = () => {
     setSetupCodeInput('');
     setMasterCodeInput('');
     setNewSiteCodeInput('');
+    setRegSiteName('');
+    setRegSupervisorName('');
     setMode('login');
   };
 
@@ -656,8 +738,8 @@ export const LoginView: React.FC = () => {
               autoCorrect="off"
               spellCheck={false}
               required
-              value={siteName}
-              onChange={(e) => setSiteName(e.target.value)}
+              value={regSiteName}
+              onChange={(e) => setRegSiteName(e.target.value)}
               placeholder="e.g. Horizon Commercial Complex"
               className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm"
             />
@@ -678,8 +760,8 @@ export const LoginView: React.FC = () => {
               autoCorrect="off"
               spellCheck={false}
               required
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
+              value={regSupervisorName}
+              onChange={(e) => setRegSupervisorName(e.target.value)}
               placeholder="e.g. Engr. Bilal Ahmed"
               className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm"
             />
@@ -762,7 +844,6 @@ export const LoginView: React.FC = () => {
             disabled={submitting}
             className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-2"
           >
-            <i className="fa-solid fa-plus-circle text-slate-950 ae-icon-polished" />
             <span>
               {submitting
                 ? 'Creating Secured Site...'
@@ -775,7 +856,7 @@ export const LoginView: React.FC = () => {
             onClick={backToLogin}
             className="w-full ae-auth-secondary-btn py-2.5 px-4 rounded-xl text-xs font-semibold text-slate-300 border border-slate-700 hover:bg-slate-800 transition"
           >
-            &larr; Back to Login
+            Back to Login
           </button>
         </form>
       )}
@@ -885,7 +966,7 @@ export const LoginView: React.FC = () => {
             onClick={backToLogin}
             className="w-full ae-auth-secondary-btn py-2.5 px-4 rounded-xl text-xs font-semibold text-slate-300 border border-slate-700 hover:bg-slate-800 transition"
           >
-            &larr; Back to Login
+            Back to Login
           </button>
         </form>
       )}
@@ -916,7 +997,7 @@ export const LoginView: React.FC = () => {
                 type="button"
                 id="login-submit-btn"
                 disabled={submitting}
-                onClick={handleVerifyOwnerGoogle}
+                onClick={() => void handleVerifyOwnerGoogle(false)}
                 className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-2"
               >
                 <i className="fa-brands fa-google text-slate-950 ae-icon-polished" />
@@ -925,12 +1006,23 @@ export const LoginView: React.FC = () => {
                 </span>
               </button>
 
+              {!isEmbeddedIframe() && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleVerifyOwnerGoogle(true)}
+                  className="ae-recovery-link-btn w-full text-[11px] font-semibold text-amber-400 hover:text-amber-300 py-2 rounded-lg transition text-center"
+                >
+                  Popup blocked or not opening? Use Redirect Sign-In
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={backToLogin}
                 className="w-full ae-auth-secondary-btn py-2.5 px-4 rounded-xl text-xs font-semibold text-slate-300 border border-slate-700 hover:bg-slate-800 transition"
               >
-                &larr; Back to Login
+                Back to Login
               </button>
             </>
           ) : (
@@ -1048,7 +1140,7 @@ export const LoginView: React.FC = () => {
                 onClick={backToLogin}
                 className="w-full ae-auth-secondary-btn py-2.5 px-4 rounded-xl text-xs font-semibold text-slate-300 border border-slate-700 hover:bg-slate-800 transition"
               >
-                &larr; Cancel
+                Cancel
               </button>
             </form>
           )}
@@ -1058,14 +1150,10 @@ export const LoginView: React.FC = () => {
       <div className="mt-6 pt-4 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-center">
         {mode !== 'owner_recovery' &&
           mode !== 'first_setup' &&
-          isCloudMode &&
-          securityStatus.configured && (
+          !(securityStatus.loaded && !securityStatus.configured && !securityStatus.error) && (
             <button
               type="button"
-              onClick={() => {
-                resetMessages();
-                setMode('owner_recovery');
-              }}
+              onClick={openOwnerRecoveryMode}
               className="ae-recovery-link-btn text-[11px] text-amber-400 hover:text-amber-300 transition inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg"
             >
               <i className="fa-solid fa-key ae-icon-polished" />

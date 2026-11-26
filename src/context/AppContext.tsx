@@ -37,10 +37,15 @@ import {
   subscribeToSiteCollections,
   syncSiteSessionProof,
   upgradeLegacySiteAccess,
+  waitForFirebaseSdkReady,
+  waitForFirestorePersistence,
 } from '../services/firebase';
 import {
   clearDailyDraft,
+  clearOfflineAuthVault,
   clearStoredSession,
+  getCachedSecurityMeta,
+  getOfflineAuthVault,
   getSiteLogs,
   getSiteMachinery,
   getSiteMaterials,
@@ -50,6 +55,9 @@ import {
   getStoredTheme,
   makeSiteId,
   normalizeLoginText,
+  saveCachedSecurityMeta,
+  saveOfflineMasterHash,
+  saveOfflineSiteAuth,
   saveSiteLogs,
   saveSiteMachinery,
   saveSiteMaterials,
@@ -145,7 +153,8 @@ interface AppContextValue {
   loginWithAccessCode: (
     siteName: string,
     username: string,
-    accessCode: string
+    accessCode: string,
+    signal?: AbortSignal
   ) => Promise<LoginAttemptResult>;
   completeFirstTimeSetup: (params: {
     ownerEmail: string;
@@ -164,11 +173,12 @@ interface AppContextValue {
     setupOrMasterCode: string;
     newSiteAccessCode: string;
   }) => Promise<string | null>;
-  verifyOwnerGoogle: () => Promise<
+  verifyOwnerGoogle: (preferRedirect?: boolean) => Promise<
     | { ok: true; email: string }
     | { ok: false; redirectStarted?: boolean; error: string }
   >;
   checkPendingGoogleOwner: () => Promise<string | null>;
+  cancelOwnerRecovery: () => void;
   completeOwnerCodeReset: (params: {
     newMasterCode: string;
     newSetupCode?: string;
@@ -248,11 +258,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const [pageHeaderOverride, setPageHeaderOverride] =
     useState<PageHeaderInfo | null>(null);
 
-  const [securityStatus, setSecurityStatus] = useState<SecurityStatusState>({
-    loaded: false,
-    configured: false,
-    meta: null,
-    error: null,
+  const [securityStatus, setSecurityStatus] = useState<SecurityStatusState>(() => {
+    const cached = getCachedSecurityMeta();
+    return {
+      loaded: false,
+      configured: cached ? cached.configured : false,
+      meta: cached ? cached.meta : null,
+      error: null,
+    };
   });
 
   const [isOnline, setIsOnline] = useState<boolean>(() =>
@@ -327,12 +340,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const refreshSecurityMeta = useCallback(async () => {
     if (!isFirebaseReady()) {
-      const resInit = initFirebaseApp();
+      const resInit = await waitForFirebaseSdkReady(8000);
       setIsCloudMode(resInit.initialized);
     }
     if (!isFirebaseReady() || !navigator.onLine) return;
     const res = await getCompanySecurityMeta();
     if (res.ok) {
+      saveCachedSecurityMeta(res.configured, res.meta);
       setSecurityStatus({
         loaded: true,
         configured: res.configured,
@@ -381,40 +395,62 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     [showToast]
   );
 
-  // Initialize Firebase + restore stored session once
+  // Initialize Firebase + restore stored session once (awaits deferred Firebase CDN scripts if still loading)
   useEffect(() => {
-    const { initialized } = initFirebaseApp();
-    setIsCloudMode(initialized);
-    if (initialized) {
-      setSyncStatus({ text: 'Firebase Ready', state: 'cloud' });
-    }
+    let cancelled = false;
 
-    const session = getStoredSession();
-    if (session) {
-      // If online with Firebase ready and an old legacy unverified session has no keyHash, prompt re-login securely
-      if (initialized && navigator.onLine && !session.keyHash) {
-        clearStoredSession();
-        showToast(
-          'Security lock enabled! Please enter your Site Access Code once to verify.'
-        );
-      } else {
-        setActiveSite(session.site);
-        setCurrentUser(session.user);
-        setAuthRole(session.role || 'local');
-        setSessionKeyHash(session.keyHash || '');
-        setLogs(getSiteLogs(session.site.id));
-        setMachinery(getSiteMachinery(session.site.id));
-        setMilestones(getSiteMilestones(session.site.id));
-        setMaterials(getSiteMaterials(session.site.id));
-        if (session.tab) {
-          setActiveTab(session.tab);
+    const boot = async () => {
+      let { initialized } = initFirebaseApp();
+      if (!initialized) {
+        const delayed = await waitForFirebaseSdkReady(8000);
+        if (cancelled) return;
+        initialized = delayed.initialized;
+      }
+
+      setIsCloudMode(initialized);
+      if (initialized) {
+        setSyncStatus({ text: 'Firebase Ready', state: 'cloud' });
+      }
+
+      const session = getStoredSession();
+      if (session) {
+        // If online with Firebase ready and an old legacy unverified session has no keyHash, prompt re-login securely
+        if (initialized && navigator.onLine && !session.keyHash) {
+          clearStoredSession();
+          showToast(
+            'Security lock enabled! Please enter your Site Access Code once to verify.'
+          );
+        } else {
+          setActiveSite(session.site);
+          setCurrentUser(session.user);
+          setAuthRole(session.role || 'local');
+          setSessionKeyHash(session.keyHash || '');
+          setLogs(getSiteLogs(session.site.id));
+          setMachinery(getSiteMachinery(session.site.id));
+          setMilestones(getSiteMilestones(session.site.id));
+          setMaterials(getSiteMaterials(session.site.id));
+          if (session.keyHash) {
+            if (session.role === 'master' || session.role === 'owner') {
+              void saveOfflineMasterHash(session.keyHash);
+            } else if (session.role === 'supervisor') {
+              void saveOfflineSiteAuth(
+                session.site.id,
+                session.keyHash,
+                session.site.supervisor
+              );
+            }
+          }
+          if (session.tab) {
+            setActiveTab(session.tab);
+          }
         }
       }
-    }
 
-    if (initialized && navigator.onLine) {
-      void getCompanySecurityMeta().then((res) => {
+      if (initialized && navigator.onLine) {
+        const res = await getCompanySecurityMeta();
+        if (cancelled) return;
         if (res.ok) {
+          saveCachedSecurityMeta(res.configured, res.meta);
           setSecurityStatus({
             loaded: true,
             configured: res.configured,
@@ -423,18 +459,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           });
         } else {
           const errCode = res.error?.code || '';
-          setSecurityStatus({
+          setSecurityStatus((prev) => ({
             loaded: true,
-            configured: false,
-            meta: null,
+            configured: prev.configured,
+            meta: prev.meta,
             error:
               errCode === 'auth/operation-not-allowed'
                 ? 'Enable Anonymous Authentication in Firebase Console (Authentication -> Sign-in method -> Anonymous).'
                 : res.error?.message || null,
-          });
+          }));
         }
-      });
-    }
+      }
+    };
+
+    void boot();
+    return () => {
+      cancelled = true;
+    };
   }, [showToast]);
 
   // Subscribe to site Firestore collections when activeSite & Firebase are ready
@@ -467,6 +508,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         }
       }
 
+      await waitForFirestorePersistence();
       if (gen !== listenerGenerationRef.current) return;
 
       setSyncStatus({ text: 'Connecting to Firebase…', state: 'syncing' });
@@ -693,7 +735,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     async (
       siteNameRaw: string,
       usernameRaw: string,
-      accessCodeRaw: string
+      accessCodeRaw: string,
+      signal?: AbortSignal
     ): Promise<LoginAttemptResult> => {
       const siteNameInput = siteNameRaw.trim();
       const usernameInput = usernameRaw.trim();
@@ -708,6 +751,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       const cleanSiteId = makeSiteId(siteNameInput);
+
+      if (navigator.onLine) {
+        if (!isFirebaseReady()) {
+          const ready = await waitForFirebaseSdkReady(6000);
+          setIsCloudMode(ready.initialized);
+        }
+      }
+      if (signal?.aborted) {
+        return { ok: false, action: 'error', error: '' };
+      }
 
       if (isFirebaseReady() && navigator.onLine) {
         // Check if Company Security Lock has been initialized by the Owner
@@ -726,6 +779,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
                     'Unable to reach Firebase authentication.',
             };
           }
+          saveCachedSecurityMeta(metaRes.configured, metaRes.meta);
           setSecurityStatus({
             loaded: true,
             configured: metaRes.configured,
@@ -782,8 +836,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           username: usernameInput,
           accessCode: accessCodeInput,
         });
+        if (signal?.aborted) {
+          return { ok: false, action: 'error', error: '' };
+        }
         if (!authRes.ok) {
           return { ok: false, action: 'error', error: authRes.error };
+        }
+
+        if (authRes.role === 'master' || authRes.role === 'owner') {
+          await saveOfflineMasterHash(authRes.keyHash);
+        }
+        if (authRes.siteKeyHash) {
+          await saveOfflineSiteAuth(
+            authRes.site.id,
+            authRes.siteKeyHash,
+            authRes.site.supervisor
+          );
         }
 
         finalizeLoginSession(
@@ -796,7 +864,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         return { ok: true };
       }
 
-      // Offline fallback: only allow previously cached sites on this device
+      // Offline fallback: only allow previously cached sites on this device WITH matching stored key hash
       const localSites = getSitesList();
       const foundSite = localSites.find(
         (s) =>
@@ -813,37 +881,81 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         };
       }
 
-      if (
-        foundSite.supervisor &&
-        normalizeLoginText(foundSite.supervisor) !==
-          normalizeLoginText(usernameInput)
-      ) {
-        return {
-          ok: false,
-          action: 'error',
-          error: 'Access Denied! Incorrect Supervisor Name for this saved site.',
-        };
-      }
-
       if (!accessCodeInput) {
         return {
           ok: false,
           action: 'error',
-          error: 'Please enter your Site Access Code.',
+          error: 'Please enter your Site Access Code or Master Passcode.',
         };
       }
 
-      // Compute keyHash locally so if device regains connection, listeners sync if code matches
-      const offlineKeyHash =
-        accessCodeInput.length >= 6
-          ? await hashSiteCode(foundSite.id, accessCodeInput).catch(() =>
-              hashMasterCode(accessCodeInput)
-            )
-          : await hashSiteCode(foundSite.id, accessCodeInput);
+      const vault = await getOfflineAuthVault();
+      if (signal?.aborted) {
+        return { ok: false, action: 'error', error: '' };
+      }
 
-      setSyncStatus({ text: 'Offline Device Mode', state: 'local' });
-      finalizeLoginSession(foundSite, usernameInput, 'local', offlineKeyHash, false);
-      return { ok: true };
+      const savedMasterHash = vault.masterKeyHash || '';
+      const savedSiteHash = vault.sites[foundSite.id]?.siteKeyHash || '';
+
+      if (!savedMasterHash && !savedSiteHash) {
+        return {
+          ok: false,
+          action: 'error',
+          error:
+            'Offline Login Locked: Please connect to the internet once and sign in with your Access Code to verify this device.',
+        };
+      }
+
+      const [candidateMasterHash, candidateSiteHash] = await Promise.all([
+        hashMasterCode(accessCodeInput),
+        hashSiteCode(foundSite.id, accessCodeInput),
+      ]);
+      if (signal?.aborted) {
+        return { ok: false, action: 'error', error: '' };
+      }
+
+      if (savedMasterHash && candidateMasterHash === savedMasterHash) {
+        setSyncStatus({ text: 'Offline Device Mode', state: 'local' });
+        finalizeLoginSession(
+          foundSite,
+          usernameInput,
+          'master',
+          savedMasterHash,
+          false
+        );
+        return { ok: true };
+      }
+
+      if (savedSiteHash && candidateSiteHash === savedSiteHash) {
+        if (
+          foundSite.supervisor &&
+          normalizeLoginText(foundSite.supervisor) !==
+            normalizeLoginText(usernameInput)
+        ) {
+          return {
+            ok: false,
+            action: 'error',
+            error:
+              'Access Denied! Incorrect Supervisor Name for this saved site.',
+          };
+        }
+
+        setSyncStatus({ text: 'Offline Device Mode', state: 'local' });
+        finalizeLoginSession(
+          foundSite,
+          usernameInput,
+          'supervisor',
+          savedSiteHash,
+          false
+        );
+        return { ok: true };
+      }
+
+      return {
+        ok: false,
+        action: 'error',
+        error: 'Access Denied! Incorrect Site Access Code or Master Passcode.',
+      };
     },
     [securityStatus, finalizeLoginSession]
   );
@@ -857,14 +969,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       const res = await setupCompanySecurity(params);
       if (!res.ok) return res.error;
 
+      await saveOfflineMasterHash(res.masterKeyHash);
+
+      const metaObj: CompanySecurityMeta = {
+        initialized: true,
+        ownerEmail: params.ownerEmail.trim().toLowerCase(),
+        updatedAt: new Date().toISOString(),
+      };
+      saveCachedSecurityMeta(true, metaObj);
       setSecurityStatus({
         loaded: true,
         configured: true,
-        meta: {
-          initialized: true,
-          ownerEmail: params.ownerEmail.trim().toLowerCase(),
-          updatedAt: new Date().toISOString(),
-        },
+        meta: metaObj,
         error: null,
       });
       showToast(
@@ -892,6 +1008,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       });
       if (!res.ok) return res.error;
 
+      if (res.role === 'master' || res.role === 'owner') {
+        await saveOfflineMasterHash(res.keyHash);
+      }
+      await saveOfflineSiteAuth(
+        res.site.id,
+        res.siteKeyHash,
+        res.site.supervisor
+      );
+
       finalizeLoginSession(
         res.site,
         params.supervisorName.trim(),
@@ -914,6 +1039,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       const res = await upgradeLegacySiteAccess(params);
       if (!res.ok) return res.error;
 
+      if (res.role === 'master' || res.role === 'owner') {
+        await saveOfflineMasterHash(res.keyHash);
+      }
+      await saveOfflineSiteAuth(
+        res.site.id,
+        res.siteKeyHash,
+        res.site.supervisor
+      );
+
       finalizeLoginSession(
         res.site,
         params.username.trim(),
@@ -926,40 +1060,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     [finalizeLoginSession]
   );
 
-  const verifyOwnerGoogle = useCallback(async (): Promise<
-    | { ok: true; email: string }
-    | { ok: false; redirectStarted?: boolean; error: string }
-  > => {
-    const res = await signInOwnerWithGoogle();
-    if (!res.ok) return res;
+  const verifyOwnerGoogle = useCallback(
+    async (
+      preferRedirect = false
+    ): Promise<
+      | { ok: true; email: string }
+      | { ok: false; redirectStarted?: boolean; error: string }
+    > => {
+      const res = await signInOwnerWithGoogle(preferRedirect);
+      if (!res.ok) return res;
 
-    let ownerEmail = securityStatus.meta?.ownerEmail || '';
-    if (!ownerEmail) {
-      const metaRes = await getCompanySecurityMeta();
-      if (metaRes.ok && metaRes.meta?.ownerEmail) {
-        ownerEmail = metaRes.meta.ownerEmail;
-        setSecurityStatus({
-          loaded: true,
-          configured: metaRes.configured,
-          meta: metaRes.meta,
-          error: null,
-        });
+      let ownerEmail = securityStatus.meta?.ownerEmail || '';
+      if (!ownerEmail) {
+        const metaRes = await getCompanySecurityMeta();
+        if (metaRes.ok && metaRes.meta?.ownerEmail) {
+          ownerEmail = metaRes.meta.ownerEmail;
+          saveCachedSecurityMeta(metaRes.configured, metaRes.meta);
+          setSecurityStatus({
+            loaded: true,
+            configured: metaRes.configured,
+            meta: metaRes.meta,
+            error: null,
+          });
+        }
       }
-    }
 
-    if (
-      ownerEmail &&
-      res.email.trim().toLowerCase() !== ownerEmail.trim().toLowerCase()
-    ) {
-      await signOutOwnerGoogleIfActive();
-      return {
-        ok: false,
-        error: `Google account "${res.email}" does not match the registered Owner Email.`,
-      };
-    }
+      if (
+        ownerEmail &&
+        res.email.trim().toLowerCase() !== ownerEmail.trim().toLowerCase()
+      ) {
+        await signOutOwnerGoogleIfActive();
+        return {
+          ok: false,
+          error: `Google account "${res.email}" does not match the registered Owner Email.`,
+        };
+      }
 
-    return { ok: true, email: res.email };
-  }, [securityStatus.meta]);
+      return { ok: true, email: res.email };
+    },
+    [securityStatus.meta]
+  );
 
   const checkPendingGoogleOwner = useCallback(async (): Promise<string | null> => {
     const { email } = await checkGoogleRedirectOwner();
@@ -970,6 +1110,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       const metaRes = await getCompanySecurityMeta();
       if (metaRes.ok && metaRes.meta?.ownerEmail) {
         ownerEmail = metaRes.meta.ownerEmail;
+        saveCachedSecurityMeta(metaRes.configured, metaRes.meta);
       }
     }
 
@@ -983,6 +1124,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     return email;
   }, [securityStatus.meta]);
 
+  const cancelOwnerRecovery = useCallback(() => {
+    void signOutOwnerGoogleIfActive();
+  }, []);
+
   const completeOwnerCodeReset = useCallback(
     async (params: {
       newMasterCode: string;
@@ -991,14 +1136,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     }): Promise<string | null> => {
       const res = await resetCompanyCodesViaOwner(params);
       if (!res.ok) return res.error;
+      await saveOfflineMasterHash(res.masterKeyHash);
+      const updatedMeta: CompanySecurityMeta = {
+        initialized: true,
+        ownerEmail: res.ownerEmail,
+        updatedAt: new Date().toISOString(),
+      };
+      saveCachedSecurityMeta(true, updatedMeta);
       setSecurityStatus({
         loaded: true,
         configured: true,
-        meta: {
-          initialized: true,
-          ownerEmail: res.ownerEmail,
-          updatedAt: new Date().toISOString(),
-        },
+        meta: updatedMeta,
         error: null,
       });
       await signOutOwnerGoogleIfActive();
@@ -1025,6 +1173,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         newSiteCode,
       });
       if (!res.ok) return res.error;
+      await saveOfflineSiteAuth(
+        activeSite.id,
+        res.siteKeyHash,
+        activeSite.supervisor
+      );
       showToast(
         `Site Access Code for ${activeSite.name} updated! Old supervisor access revoked.`
       );
@@ -1076,16 +1229,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         if (k && k.startsWith('AE_')) keysToRemove.push(k);
       }
       keysToRemove.forEach((k) => {
-        if (k !== STORAGE_KEYS.THEME) {
+        if (
+          k !== STORAGE_KEYS.THEME &&
+          k !== STORAGE_KEYS.SECURITY_META
+        ) {
           localStorage.removeItem(k);
         }
       });
     } catch {
       // ignore
     }
+    void clearOfflineAuthVault();
     setSitesList([]);
+    void refreshSecurityMeta();
     showToast('Local device memory cleared.');
-  }, [showToast]);
+  }, [refreshSecurityMeta, showToast]);
 
   const setFormDirty = useCallback((formId: string, dirty: boolean) => {
     if (dirty) dirtyFormsRef.current.add(formId);
@@ -1559,6 +1717,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       completeLegacySiteUpgrade,
       verifyOwnerGoogle,
       checkPendingGoogleOwner,
+      cancelOwnerRecovery,
       completeOwnerCodeReset,
       resetCurrentSiteCode,
       logout,
@@ -1613,6 +1772,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       completeLegacySiteUpgrade,
       verifyOwnerGoogle,
       checkPendingGoogleOwner,
+      cancelOwnerRecovery,
       completeOwnerCodeReset,
       resetCurrentSiteCode,
       logout,

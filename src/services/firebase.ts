@@ -18,6 +18,102 @@ let authInstance: any = null;
 let appCheckActivated = false;
 let firebaseInitialized = false;
 let initAttempted = false;
+let persistenceReadyPromise: Promise<void> = Promise.resolve();
+let abortGuardInstalled = false;
+let authHydrated = false;
+let authHydrationPromise: Promise<void> | null = null;
+let authInFlightPromise: Promise<
+  | { ok: true; uid: string; email: string | null; isAnonymous: boolean }
+  | { ok: false; error: any }
+> | null = null;
+let redirectResultPromise: Promise<{
+  email: string | null;
+  uid: string | null;
+}> | null = null;
+
+export function isIndexedDbAbortError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const anyErr = err as { name?: string; code?: string; message?: string };
+  const msg = String(anyErr.message || '');
+  return (
+    anyErr.name === 'AbortError' ||
+    anyErr.code === 'aborted' ||
+    /transaction was aborted/i.test(msg)
+  );
+}
+
+function installIndexedDbAbortGuard(): void {
+  if (abortGuardInstalled || typeof window === 'undefined') return;
+  abortGuardInstalled = true;
+  window.addEventListener('unhandledrejection', (event: PromiseRejectionEvent) => {
+    if (isIndexedDbAbortError(event.reason)) {
+      event.preventDefault();
+      console.warn(
+        'Recovered from transient browser IndexedDB transaction abort:',
+        event.reason?.message || event.reason
+      );
+    }
+  });
+}
+
+export async function waitForFirestorePersistence(): Promise<void> {
+  try {
+    await Promise.race([
+      persistenceReadyPromise,
+      new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
+    ]);
+  } catch {
+    // Firestore safely falls back to in-memory cache
+  }
+}
+
+function withOperationTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  timeoutMessage = 'Firebase request timed out. Please check your internet connection and try again.'
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      const err: any = new Error(timeoutMessage);
+      err.code = 'timeout';
+      reject(err);
+    }, ms);
+    promise.then(
+      (val) => {
+        window.clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+async function withFirestoreRetry<T = any>(
+  operation: () => Promise<any>,
+  timeoutMs = 11000
+): Promise<T> {
+  await waitForFirestorePersistence();
+  try {
+    return (await withOperationTimeout(
+      operation(),
+      timeoutMs,
+      'Firebase server took too long to respond. Please check your internet connection and try again.'
+    )) as T;
+  } catch (err) {
+    if (isIndexedDbAbortError(err)) {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 150));
+      return (await withOperationTimeout(
+        operation(),
+        timeoutMs,
+        'Firebase server took too long to respond. Please check your internet connection and try again.'
+      )) as T;
+    }
+    throw err;
+  }
+}
 
 export function isFirebaseReady(): boolean {
   return Boolean(firebaseInitialized && dbInstance);
@@ -142,6 +238,8 @@ export async function hashSiteCode(
 }
 
 export function initFirebaseApp(): { initialized: boolean; db: any } {
+  installIndexedDbAbortGuard();
+
   if (firebaseInitialized && dbInstance) {
     return { initialized: true, db: dbInstance };
   }
@@ -177,17 +275,37 @@ export function initFirebaseApp(): { initialized: boolean; db: any } {
     }
 
     if (typeof window.firebase.firestore === 'function') {
+      const alreadyHadDb = Boolean(dbInstance);
       dbInstance = window.firebase.firestore();
       firebaseInitialized = true;
 
-      try {
-        dbInstance
-          .enablePersistence({ synchronizeTabs: true })
-          .catch(() => {
-            // ignore persistence contention when multiple tabs or unsupported
-          });
-      } catch {
-        // ignore synchronous enablePersistence throw
+      if (!alreadyHadDb) {
+        try {
+          if (typeof dbInstance.settings === 'function') {
+            dbInstance.settings({
+              experimentalAutoDetectLongPolling: true,
+              merge: true,
+            });
+          }
+        } catch {
+          // ignore if settings already locked
+        }
+
+        if (typeof dbInstance.enablePersistence === 'function') {
+          try {
+            persistenceReadyPromise = Promise.resolve(
+              dbInstance.enablePersistence({ synchronizeTabs: true })
+            ).catch((pErr: unknown) => {
+              if (isIndexedDbAbortError(pErr)) {
+                console.warn(
+                  'Firestore IndexedDB persistence aborted; continuing with memory cache.'
+                );
+              }
+            });
+          } catch {
+            persistenceReadyPromise = Promise.resolve();
+          }
+        }
       }
     } else {
       initAttempted = false;
@@ -202,6 +320,22 @@ export function initFirebaseApp(): { initialized: boolean; db: any } {
     initAttempted = false;
     return { initialized: false, db: null };
   }
+}
+
+export async function waitForFirebaseSdkReady(
+  timeoutMs = 8000
+): Promise<{ initialized: boolean; db: any }> {
+  const immediate = initFirebaseApp();
+  if (immediate.initialized) return immediate;
+  if (typeof window === 'undefined') return immediate;
+
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 120));
+    const check = initFirebaseApp();
+    if (check.initialized) return check;
+  }
+  return initFirebaseApp();
 }
 
 const FIREBASE_AUTH_SCRIPT_URL =
@@ -263,49 +397,161 @@ function ensureFirebaseAuthSdkLoaded(): Promise<boolean> {
   return authSdkLoadPromise;
 }
 
-export async function ensureFirebaseAuth(): Promise<
-  { ok: true; uid: string; email: string | null; isAnonymous: boolean } | { ok: false; error: any }
-> {
-  if (!isFirebaseReady()) {
-    initFirebaseApp();
+async function waitForAuthHydration(auth: any): Promise<void> {
+  if (!auth || authHydrated || auth.currentUser) {
+    authHydrated = true;
+    return;
   }
-  if (!isFirebaseReady()) {
-    return { ok: false, error: new Error('Firebase unavailable') };
+  if (typeof auth.authStateReady === 'function') {
+    try {
+      await Promise.race([
+        auth.authStateReady(),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
+      ]);
+      authHydrated = true;
+      return;
+    } catch {
+      // fall through to onAuthStateChanged
+    }
   }
+  if (!authHydrationPromise) {
+    authHydrationPromise = new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        authHydrated = true;
+        resolve();
+      };
+      const timer = window.setTimeout(done, 1200);
+      try {
+        const unsub = auth.onAuthStateChanged(
+          () => {
+            window.clearTimeout(timer);
+            try {
+              if (typeof unsub === 'function') unsub();
+            } catch {
+              // ignore
+            }
+            done();
+          },
+          () => {
+            window.clearTimeout(timer);
+            done();
+          }
+        );
+      } catch {
+        window.clearTimeout(timer);
+        done();
+      }
+    });
+  }
+  await authHydrationPromise;
+}
+
+async function fallbackAuthPersistenceIfAborted(auth: any): Promise<void> {
+  const Persistence = window.firebase?.auth?.Auth?.Persistence;
+  if (!auth || typeof auth.setPersistence !== 'function' || !Persistence) {
+    return;
+  }
+  try {
+    await auth.setPersistence(Persistence.SESSION);
+  } catch {
+    try {
+      await auth.setPersistence(Persistence.NONE);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+async function ensureAuthInstanceReady(): Promise<any | null> {
+  if (!isFirebaseReady()) {
+    await waitForFirebaseSdkReady(6000);
+  }
+  if (!isFirebaseReady()) return null;
+
   if (typeof window.firebase?.auth !== 'function') {
     await ensureFirebaseAuthSdkLoaded();
   }
   if (!authInstance && typeof window.firebase?.auth === 'function') {
     authInstance = window.firebase.auth();
   }
-  if (!authInstance) {
-    return {
-      ok: false,
-      error: new Error(
-        'Firebase Auth SDK could not load. Refresh the app once while online.'
-      ),
-    };
+  return authInstance || null;
+}
+
+export async function ensureFirebaseAuth(): Promise<
+  { ok: true; uid: string; email: string | null; isAnonymous: boolean } | { ok: false; error: any }
+> {
+  if (authInFlightPromise) {
+    return authInFlightPromise;
   }
 
-  try {
-    if (authInstance.currentUser) {
+  authInFlightPromise = (async () => {
+    const auth = await ensureAuthInstanceReady();
+    if (!isFirebaseReady()) {
+      return { ok: false as const, error: new Error('Firebase unavailable') };
+    }
+    if (!auth) {
       return {
-        ok: true,
-        uid: authInstance.currentUser.uid,
-        email: authInstance.currentUser.email || null,
-        isAnonymous: Boolean(authInstance.currentUser.isAnonymous),
+        ok: false as const,
+        error: new Error(
+          'Firebase Auth SDK could not load. Refresh the app once while online.'
+        ),
       };
     }
-    const cred = await authInstance.signInAnonymously();
-    return {
-      ok: true,
-      uid: cred.user.uid,
-      email: cred.user.email || null,
-      isAnonymous: Boolean(cred.user.isAnonymous),
-    };
-  } catch (err: any) {
-    return { ok: false, error: err };
-  }
+
+    try {
+      await waitForAuthHydration(auth);
+      // Let any pending Google redirect result finish reading before anonymous auth runs
+      await checkGoogleRedirectOwner();
+
+      if (auth.currentUser) {
+        return {
+          ok: true as const,
+          uid: auth.currentUser.uid,
+          email: auth.currentUser.email || null,
+          isAnonymous: Boolean(auth.currentUser.isAnonymous),
+        };
+      }
+
+      try {
+        const cred = await withOperationTimeout<any>(
+          auth.signInAnonymously(),
+          10000,
+          'Firebase authentication timed out. Check your internet connection and retry.'
+        );
+        return {
+          ok: true as const,
+          uid: cred.user.uid,
+          email: cred.user.email || null,
+          isAnonymous: Boolean(cred.user.isAnonymous),
+        };
+      } catch (anonErr: any) {
+        if (isIndexedDbAbortError(anonErr)) {
+          await fallbackAuthPersistenceIfAborted(auth);
+          const cred = await withOperationTimeout<any>(
+            auth.signInAnonymously(),
+            10000,
+            'Firebase authentication timed out. Check your internet connection and retry.'
+          );
+          return {
+            ok: true as const,
+            uid: cred.user.uid,
+            email: cred.user.email || null,
+            isAnonymous: Boolean(cred.user.isAnonymous),
+          };
+        }
+        throw anonErr;
+      }
+    } catch (err: any) {
+      return { ok: false as const, error: err };
+    }
+  })().finally(() => {
+    authInFlightPromise = null;
+  });
+
+  return authInFlightPromise;
 }
 
 export function getCurrentAuthUserInfo(): {
@@ -324,27 +570,133 @@ export function getCurrentAuthUserInfo(): {
   };
 }
 
-export async function signInOwnerWithGoogle(): Promise<
+const PENDING_GOOGLE_REDIRECT_KEY = 'AE_PENDING_GOOGLE_REDIRECT_V1';
+
+export function isEmbeddedIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+function markPendingGoogleRedirect(): void {
+  try {
+    sessionStorage.setItem(PENDING_GOOGLE_REDIRECT_KEY, String(Date.now()));
+  } catch {
+    // ignore storage restriction
+  }
+}
+
+function consumePendingGoogleRedirect(): boolean {
+  try {
+    const raw = sessionStorage.getItem(PENDING_GOOGLE_REDIRECT_KEY);
+    sessionStorage.removeItem(PENDING_GOOGLE_REDIRECT_KEY);
+    if (!raw) return false;
+    const ts = Number(raw);
+    return Number.isFinite(ts) && Date.now() - ts < 5 * 60 * 1000;
+  } catch {
+    return false;
+  }
+}
+
+export async function signInOwnerWithGoogle(
+  preferRedirect = false
+): Promise<
   | { ok: true; email: string; uid: string }
   | { ok: false; redirectStarted?: boolean; error: string }
 > {
-  if (!isFirebaseReady()) {
-    initFirebaseApp();
+  // Prefer synchronous authInstance when already initialized so browser preserves popup user-gesture
+  const syncAuth =
+    authInstance && typeof authInstance.signInWithPopup === 'function'
+      ? authInstance
+      : null;
+
+  const startRedirect = async (
+    auth: any
+  ): Promise<{ ok: false; redirectStarted?: boolean; error: string }> => {
+    if (isEmbeddedIframe()) {
+      return {
+        ok: false,
+        error:
+          'Redirect Sign-In cannot open inside an embedded preview frame (Google blocks it with 403). Please click "Verify Owner with Google" and allow popups, or open the app in a full browser tab.',
+      };
+    }
+    try {
+      const provider = new window.firebase.auth.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      markPendingGoogleRedirect();
+      try {
+        await withOperationTimeout(
+          auth.signInWithRedirect(provider),
+          10000,
+          'Google Sign-In redirect timed out.'
+        );
+      } catch (redirAbortErr: any) {
+        if (isIndexedDbAbortError(redirAbortErr)) {
+          await fallbackAuthPersistenceIfAborted(auth);
+          await auth.signInWithRedirect(provider);
+        } else {
+          throw redirAbortErr;
+        }
+      }
+      return {
+        ok: false,
+        redirectStarted: true,
+        error: 'Redirecting to Google Sign-In...',
+      };
+    } catch (redirErr: any) {
+      consumePendingGoogleRedirect();
+      return {
+        ok: false,
+        error: redirErr?.message || 'Google Sign-In failed.',
+      };
+    }
+  };
+
+  if (preferRedirect) {
+    if (isEmbeddedIframe()) {
+      return {
+        ok: false,
+        error:
+          'Redirect Sign-In is disabled inside preview frames (Google blocks iframe redirects with 403). Use "Verify Owner with Google" with popups allowed, or open the deployed URL in a new tab.',
+      };
+    }
+    const auth = syncAuth || (await ensureAuthInstanceReady());
+    if (!auth || !window.firebase?.auth?.GoogleAuthProvider) {
+      return { ok: false, error: 'Firebase Auth is not ready yet. Please refresh once.' };
+    }
+    return startRedirect(auth);
   }
-  if (typeof window.firebase?.auth !== 'function') {
-    await ensureFirebaseAuthSdkLoaded();
-  }
-  if (!authInstance && typeof window.firebase?.auth === 'function') {
-    authInstance = window.firebase.auth();
-  }
-  if (!authInstance || !window.firebase?.auth?.GoogleAuthProvider) {
+
+  const auth = syncAuth || (await ensureAuthInstanceReady());
+  if (!auth || !window.firebase?.auth?.GoogleAuthProvider) {
     return { ok: false, error: 'Firebase Auth is not ready yet. Please refresh once.' };
   }
 
   try {
     const provider = new window.firebase.auth.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
-    const res = await authInstance.signInWithPopup(provider);
+    let res: any;
+    try {
+      res = await withOperationTimeout(
+        auth.signInWithPopup(provider),
+        30000,
+        'Google Sign-In popup did not finish in time. Allow popups for this site and try again.'
+      );
+    } catch (popupErr: any) {
+      if (isIndexedDbAbortError(popupErr)) {
+        await fallbackAuthPersistenceIfAborted(auth);
+        res = await withOperationTimeout(
+          auth.signInWithPopup(provider),
+          30000,
+          'Google Sign-In popup did not finish in time. Allow popups for this site and try again.'
+        );
+      } else {
+        throw popupErr;
+      }
+    }
     const email = res?.user?.email;
     const uid = res?.user?.uid;
     if (!email || !uid) {
@@ -353,24 +705,22 @@ export async function signInOwnerWithGoogle(): Promise<
     return { ok: true, email, uid };
   } catch (err: any) {
     const code = err?.code || '';
-    if (
-      code === 'auth/popup-blocked' ||
-      code === 'auth/operation-not-supported-in-this-environment'
-    ) {
-      try {
-        const provider = new window.firebase.auth.GoogleAuthProvider();
-        await authInstance.signInWithRedirect(provider);
+    if (code === 'auth/popup-blocked') {
+      if (isEmbeddedIframe()) {
         return {
           ok: false,
-          redirectStarted: true,
-          error: 'Redirecting to Google Sign-In...',
-        };
-      } catch (redirErr: any) {
-        return {
-          ok: false,
-          error: redirErr?.message || 'Google Sign-In failed.',
+          error:
+            'Google sign-in popup was blocked by your browser. Allow popups in the address bar and click "Verify Owner with Google" again.',
         };
       }
+      return {
+        ok: false,
+        error:
+          'Google sign-in popup was blocked. Allow popups or tap "Use Redirect Sign-In" below.',
+      };
+    }
+    if (code === 'auth/operation-not-supported-in-this-environment') {
+      return startRedirect(auth);
     }
     if (code === 'auth/popup-closed-by-user') {
       return { ok: false, error: 'Google sign-in popup was closed.' };
@@ -400,25 +750,51 @@ export async function checkGoogleRedirectOwner(): Promise<{
   email: string | null;
   uid: string | null;
 }> {
-  if (!authInstance || typeof authInstance.getRedirectResult !== 'function') {
+  const auth = await ensureAuthInstanceReady();
+  if (!auth || typeof auth.getRedirectResult !== 'function') {
     return { email: null, uid: null };
   }
-  try {
-    const res = await authInstance.getRedirectResult();
-    if (res?.user?.email && !res.user.isAnonymous) {
-      return { email: res.user.email, uid: res.user.uid };
-    }
-  } catch {
-    // ignore
+
+  if (!redirectResultPromise) {
+    redirectResultPromise = (async () => {
+      const hadPendingRedirect = consumePendingGoogleRedirect();
+      await waitForAuthHydration(auth);
+      try {
+        const res = await auth.getRedirectResult();
+        if (res?.user?.email && !res.user.isAnonymous) {
+          return { email: res.user.email, uid: res.user.uid };
+        }
+      } catch (err) {
+        if (isIndexedDbAbortError(err)) {
+          await fallbackAuthPersistenceIfAborted(auth);
+        }
+      }
+
+      const cur = auth.currentUser;
+      if (cur && cur.email && !cur.isAnonymous) {
+        if (hadPendingRedirect) {
+          return { email: cur.email, uid: cur.uid };
+        }
+        // Clear stale Google recovery session on normal reload so Authorized Site Login always shows first
+        try {
+          await auth.signOut();
+        } catch {
+          // ignore
+        }
+      }
+      return { email: null, uid: null };
+    })();
   }
-  const cur = authInstance.currentUser;
-  if (cur && cur.email && !cur.isAnonymous) {
-    return { email: cur.email, uid: cur.uid };
-  }
-  return { email: null, uid: null };
+
+  return redirectResultPromise;
 }
 
 export async function signOutOwnerGoogleIfActive(): Promise<void> {
+  try {
+    sessionStorage.removeItem(PENDING_GOOGLE_REDIRECT_KEY);
+  } catch {
+    // ignore
+  }
   if (!authInstance) return;
   try {
     const cur = authInstance.currentUser;
@@ -438,10 +814,9 @@ export async function getCompanySecurityMeta(): Promise<
   if (!auth.ok) return { ok: false, error: auth.error };
 
   try {
-    const snap = await dbInstance
-      .collection('companyConfig')
-      .doc('security_meta')
-      .get();
+    const snap = await withFirestoreRetry(() =>
+      dbInstance.collection('companyConfig').doc('security_meta').get()
+    );
     if (!snap.exists) {
       return { ok: true, configured: false, meta: null };
     }
@@ -456,7 +831,7 @@ export async function setupCompanySecurity(params: {
   ownerEmail: string;
   masterCode: string;
   setupCode: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<{ ok: true; masterKeyHash: string } | { ok: false; error: string }> {
   const cleanEmail = params.ownerEmail.trim().toLowerCase();
   const cleanMaster = normalizeAccessCode(params.masterCode);
   const cleanSetup = normalizeAccessCode(params.setupCode);
@@ -493,35 +868,42 @@ export async function setupCompanySecurity(params: {
   }
 
   try {
+    await waitForFirestorePersistence();
     const [masterHash, setupHash] = await Promise.all([
       hashMasterCode(cleanMaster),
       hashSetupCode(cleanSetup),
     ]);
     const now = new Date().toISOString();
 
-    await dbInstance
-      .collection('companyVault')
-      .doc('hashes')
-      .set({ masterKeyHash: masterHash, setupKeyHash: setupHash, updatedAt: now });
-
-    await Promise.all([
+    await withFirestoreRetry(() =>
       dbInstance
-        .collection('companyAuth')
-        .doc(masterHash)
-        .set({ role: 'master', active: true, updatedAt: now }),
-      dbInstance
-        .collection('companyAuth')
-        .doc(setupHash)
-        .set({ role: 'setup', active: true, updatedAt: now }),
-    ]);
+        .collection('companyVault')
+        .doc('hashes')
+        .set({ masterKeyHash: masterHash, setupKeyHash: setupHash, updatedAt: now })
+    );
 
-    await dbInstance.collection('companyConfig').doc('security_meta').set({
-      initialized: true,
-      ownerEmail: cleanEmail,
-      updatedAt: now,
-    });
+    await withFirestoreRetry(() =>
+      Promise.all([
+        dbInstance
+          .collection('companyAuth')
+          .doc(masterHash)
+          .set({ role: 'master', active: true, updatedAt: now }),
+        dbInstance
+          .collection('companyAuth')
+          .doc(setupHash)
+          .set({ role: 'setup', active: true, updatedAt: now }),
+      ])
+    );
 
-    return { ok: true };
+    await withFirestoreRetry(() =>
+      dbInstance.collection('companyConfig').doc('security_meta').set({
+        initialized: true,
+        ownerEmail: cleanEmail,
+        updatedAt: now,
+      })
+    );
+
+    return { ok: true, masterKeyHash: masterHash };
   } catch (err: any) {
     return {
       ok: false,
@@ -534,7 +916,10 @@ export async function resetCompanyCodesViaOwner(params: {
   newMasterCode: string;
   newSetupCode?: string;
   newOwnerEmail?: string;
-}): Promise<{ ok: true; ownerEmail: string } | { ok: false; error: string }> {
+}): Promise<
+  | { ok: true; ownerEmail: string; masterKeyHash: string }
+  | { ok: false; error: string }
+> {
   const cleanMaster = normalizeAccessCode(params.newMasterCode);
   const cleanSetup = normalizeAccessCode(params.newSetupCode);
   const cleanOwnerEmail = (params.newOwnerEmail || '').trim().toLowerCase();
@@ -571,8 +956,9 @@ export async function resetCompanyCodesViaOwner(params: {
   }
 
   try {
+    await waitForFirestorePersistence();
     const vaultRef = dbInstance.collection('companyVault').doc('hashes');
-    const oldVaultSnap = await vaultRef.get();
+    const oldVaultSnap = await withFirestoreRetry(() => vaultRef.get());
     const oldMasterHash = oldVaultSnap.exists
       ? (oldVaultSnap.data()?.masterKeyHash as string | undefined)
       : undefined;
@@ -600,13 +986,15 @@ export async function resetCompanyCodesViaOwner(params: {
       );
     }
 
-    await Promise.all(authWrites);
+    await withFirestoreRetry(() => Promise.all(authWrites));
 
-    await vaultRef.set({
-      masterKeyHash: newMasterHash,
-      ...(nextSetupHash ? { setupKeyHash: nextSetupHash } : {}),
-      updatedAt: now,
-    });
+    await withFirestoreRetry(() =>
+      vaultRef.set({
+        masterKeyHash: newMasterHash,
+        ...(nextSetupHash ? { setupKeyHash: nextSetupHash } : {}),
+        updatedAt: now,
+      })
+    );
 
     const cleanupOps: Promise<void>[] = [];
     if (oldMasterHash && oldMasterHash !== newMasterHash) {
@@ -625,14 +1013,16 @@ export async function resetCompanyCodesViaOwner(params: {
     const currentEmail = cur.email.trim().toLowerCase();
     const targetOwnerEmail = cleanOwnerEmail || currentEmail;
     if (cleanOwnerEmail && cleanOwnerEmail !== currentEmail) {
-      await dbInstance.collection('companyConfig').doc('security_meta').set({
-        initialized: true,
-        ownerEmail: cleanOwnerEmail,
-        updatedAt: now,
-      });
+      await withFirestoreRetry(() =>
+        dbInstance.collection('companyConfig').doc('security_meta').set({
+          initialized: true,
+          ownerEmail: cleanOwnerEmail,
+          updatedAt: now,
+        })
+      );
     }
 
-    return { ok: true, ownerEmail: targetOwnerEmail };
+    return { ok: true, ownerEmail: targetOwnerEmail, masterKeyHash: newMasterHash };
   } catch (err: any) {
     if (err?.code === 'permission-denied') {
       return {
@@ -651,16 +1041,17 @@ export async function verifySetupOrMasterProof(
   const clean = normalizeAccessCode(code);
   if (!clean) return { valid: false, proofHash: '', role: null };
 
-  const [masterHash, setupHash] = await Promise.all([
-    hashMasterCode(clean),
-    hashSetupCode(clean),
-  ]);
+  await waitForFirestorePersistence();
+  const [masterHash, siteHash] = [
+    await hashMasterCode(clean),
+    await hashSetupCode(clean),
+  ];
+  const setupHash = siteHash;
 
   try {
-    const masterDoc = await dbInstance
-      .collection('companyAuth')
-      .doc(masterHash)
-      .get();
+    const masterDoc = await withFirestoreRetry(() =>
+      dbInstance.collection('companyAuth').doc(masterHash).get()
+    );
     if (
       masterDoc.exists &&
       masterDoc.data()?.active === true &&
@@ -673,10 +1064,9 @@ export async function verifySetupOrMasterProof(
   }
 
   try {
-    const setupDoc = await dbInstance
-      .collection('companyAuth')
-      .doc(setupHash)
-      .get();
+    const setupDoc = await withFirestoreRetry(() =>
+      dbInstance.collection('companyAuth').doc(setupHash).get()
+    );
     if (
       setupDoc.exists &&
       setupDoc.data()?.active === true &&
@@ -705,13 +1095,17 @@ export async function checkSiteStatus(
   }
 
   try {
-    const regSnap = await dbInstance.collection('siteRegistry').doc(siteId).get();
+    const regSnap = await withFirestoreRetry(() =>
+      dbInstance.collection('siteRegistry').doc(siteId).get()
+    );
     if (regSnap.exists) {
       return { ok: true, state: { status: 'locked' } };
     }
 
     try {
-      const legacySnap = await dbInstance.collection('sites').doc(siteId).get();
+      const legacySnap = await withFirestoreRetry(() =>
+        dbInstance.collection('sites').doc(siteId).get()
+      );
       if (legacySnap.exists) {
         const data = legacySnap.data() as Omit<SiteRecord, 'id'>;
         if (data.accessLocked) {
@@ -749,16 +1143,18 @@ export async function syncSiteSessionProof(
   if (!auth.ok) return false;
 
   try {
-    await dbInstance
-      .collection('sites')
-      .doc(siteId)
-      .collection('sessions')
-      .doc(auth.uid)
-      .set({
-        keyHash,
-        role,
-        updatedAt: new Date().toISOString(),
-      });
+    await withFirestoreRetry(() =>
+      dbInstance
+        .collection('sites')
+        .doc(siteId)
+        .collection('sessions')
+        .doc(auth.uid)
+        .set({
+          keyHash,
+          role,
+          updatedAt: new Date().toISOString(),
+        })
+    );
     return true;
   } catch {
     return false;
@@ -784,7 +1180,13 @@ export async function authenticateLockedSite(params: {
   username: string;
   accessCode: string;
 }): Promise<
-  | { ok: true; role: AuthRole; keyHash: string; site: SiteRecord }
+  | {
+      ok: true;
+      role: AuthRole;
+      keyHash: string;
+      siteKeyHash?: string;
+      site: SiteRecord;
+    }
   | { ok: false; error: string }
 > {
   const cleanCode = normalizeAccessCode(params.accessCode);
@@ -798,6 +1200,7 @@ export async function authenticateLockedSite(params: {
   }
 
   try {
+    await waitForFirestorePersistence();
     const [masterHash, siteHash] = await Promise.all([
       hashMasterCode(cleanCode),
       hashSiteCode(params.siteId, cleanCode),
@@ -808,10 +1211,9 @@ export async function authenticateLockedSite(params: {
 
     // 1. Check Master Passcode (allows Owner / Project Head across all sites)
     try {
-      const masterSnap = await dbInstance
-        .collection('companyAuth')
-        .doc(masterHash)
-        .get();
+      const masterSnap = await withFirestoreRetry(() =>
+        dbInstance.collection('companyAuth').doc(masterHash).get()
+      );
       if (
         masterSnap.exists &&
         masterSnap.data()?.active === true &&
@@ -827,12 +1229,14 @@ export async function authenticateLockedSite(params: {
     // 2. Otherwise check Site-specific Access Code
     if (!verifiedRole) {
       try {
-        const keySnap = await dbInstance
-          .collection('sites')
-          .doc(params.siteId)
-          .collection('accessKeys')
-          .doc(siteHash)
-          .get();
+        const keySnap = await withFirestoreRetry(() =>
+          dbInstance
+            .collection('sites')
+            .doc(params.siteId)
+            .collection('accessKeys')
+            .doc(siteHash)
+            .get()
+        );
         if (keySnap.exists && keySnap.data()?.active === true) {
           verifiedRole = 'supervisor';
           provenHash = siteHash;
@@ -862,7 +1266,9 @@ export async function authenticateLockedSite(params: {
       };
     }
 
-    const siteSnap = await dbInstance.collection('sites').doc(params.siteId).get();
+    const siteSnap = await withFirestoreRetry(() =>
+      dbInstance.collection('sites').doc(params.siteId).get()
+    );
     if (!siteSnap.exists) {
       await clearSiteSessionProof(params.siteId);
       return { ok: false, error: 'Site record was not found.' };
@@ -884,7 +1290,38 @@ export async function authenticateLockedSite(params: {
       };
     }
 
-    return { ok: true, role: verifiedRole, keyHash: provenHash, site };
+    let activeSiteKeyHash: string | undefined =
+      verifiedRole === 'supervisor' ? siteHash : undefined;
+    if (verifiedRole === 'master') {
+      try {
+        const siteMetaSnap = await withFirestoreRetry(
+          () =>
+            dbInstance
+              .collection('sites')
+              .doc(params.siteId)
+              .collection('security')
+              .doc('meta')
+              .get(),
+          4000
+        );
+        const fetchedHash = siteMetaSnap.exists
+          ? (siteMetaSnap.data()?.activeKeyHash as string | undefined)
+          : undefined;
+        if (fetchedHash) {
+          activeSiteKeyHash = fetchedHash;
+        }
+      } catch {
+        // Optional best-effort sync of siteKeyHash for offline supervisor convenience
+      }
+    }
+
+    return {
+      ok: true,
+      role: verifiedRole,
+      keyHash: provenHash,
+      siteKeyHash: activeSiteKeyHash,
+      site,
+    };
   } catch (err: any) {
     return {
       ok: false,
@@ -900,7 +1337,13 @@ export async function registerNewSiteWithCode(params: {
   setupCode: string;
   siteAccessCode: string;
 }): Promise<
-  | { ok: true; role: AuthRole; keyHash: string; site: SiteRecord }
+  | {
+      ok: true;
+      role: AuthRole;
+      keyHash: string;
+      siteKeyHash: string;
+      site: SiteRecord;
+    }
   | { ok: false; error: string }
 > {
   const cleanSiteCode = normalizeAccessCode(params.siteAccessCode);
@@ -938,29 +1381,35 @@ export async function registerNewSiteWithCode(params: {
     };
 
     // 1. Create protected site record with proof hash
-    await dbInstance
-      .collection('sites')
-      .doc(params.siteId)
-      .set({ ...newSite, setupProofHash: proof.proofHash });
+    await withFirestoreRetry(() =>
+      dbInstance
+        .collection('sites')
+        .doc(params.siteId)
+        .set({ ...newSite, setupProofHash: proof.proofHash })
+    );
 
     // 2. Create hashed site key doc
-    await dbInstance
-      .collection('sites')
-      .doc(params.siteId)
-      .collection('accessKeys')
-      .doc(siteKeyHash)
-      .set({
-        active: true,
-        role: 'supervisor',
-        setupProofHash: proof.proofHash,
-        createdAt: now,
-      });
+    await withFirestoreRetry(() =>
+      dbInstance
+        .collection('sites')
+        .doc(params.siteId)
+        .collection('accessKeys')
+        .doc(siteKeyHash)
+        .set({
+          active: true,
+          role: 'supervisor',
+          setupProofHash: proof.proofHash,
+          createdAt: now,
+        })
+    );
 
     // 3. Create minimal siteRegistry existence marker (no sensitive fields)
-    await dbInstance.collection('siteRegistry').doc(params.siteId).set({
-      id: params.siteId,
-      accessLocked: true,
-    });
+    await withFirestoreRetry(() =>
+      dbInstance.collection('siteRegistry').doc(params.siteId).set({
+        id: params.siteId,
+        accessLocked: true,
+      })
+    );
 
     const role: AuthRole = proof.role === 'master' ? 'master' : 'supervisor';
     const sessionKeyHash =
@@ -969,17 +1418,25 @@ export async function registerNewSiteWithCode(params: {
     await syncSiteSessionProof(params.siteId, sessionKeyHash, role);
 
     // 4. Store active site key pointer inside protected security/meta doc for clean rotation
-    await dbInstance
-      .collection('sites')
-      .doc(params.siteId)
-      .collection('security')
-      .doc('meta')
-      .set({
-        activeKeyHash: siteKeyHash,
-        updatedAt: now,
-      });
+    await withFirestoreRetry(() =>
+      dbInstance
+        .collection('sites')
+        .doc(params.siteId)
+        .collection('security')
+        .doc('meta')
+        .set({
+          activeKeyHash: siteKeyHash,
+          updatedAt: now,
+        })
+    );
 
-    return { ok: true, role, keyHash: sessionKeyHash, site: newSite };
+    return {
+      ok: true,
+      role,
+      keyHash: sessionKeyHash,
+      siteKeyHash,
+      site: newSite,
+    };
   } catch (err: any) {
     return {
       ok: false,
@@ -994,7 +1451,13 @@ export async function upgradeLegacySiteAccess(params: {
   setupOrMasterCode: string;
   newSiteAccessCode: string;
 }): Promise<
-  | { ok: true; role: AuthRole; keyHash: string; site: SiteRecord }
+  | {
+      ok: true;
+      role: AuthRole;
+      keyHash: string;
+      siteKeyHash: string;
+      site: SiteRecord;
+    }
   | { ok: false; error: string }
 > {
   const cleanSiteCode = normalizeAccessCode(params.newSiteAccessCode);
@@ -1035,51 +1498,60 @@ export async function upgradeLegacySiteAccess(params: {
     const siteKeyHash = await hashSiteCode(params.site.id, cleanSiteCode);
     const now = new Date().toISOString();
 
-    await dbInstance
-      .collection('sites')
-      .doc(params.site.id)
-      .collection('accessKeys')
-      .doc(siteKeyHash)
-      .set({
-        active: true,
-        role: 'supervisor',
-        setupProofHash: proof.proofHash,
-        createdAt: now,
-      });
+    await withFirestoreRetry(() =>
+      dbInstance
+        .collection('sites')
+        .doc(params.site.id)
+        .collection('accessKeys')
+        .doc(siteKeyHash)
+        .set({
+          active: true,
+          role: 'supervisor',
+          setupProofHash: proof.proofHash,
+          createdAt: now,
+        })
+    );
 
-    await dbInstance
-      .collection('sites')
-      .doc(params.site.id)
-      .update({
+    await withFirestoreRetry(() =>
+      dbInstance
+        .collection('sites')
+        .doc(params.site.id)
+        .update({
+          accessLocked: true,
+          setupProofHash: proof.proofHash,
+          updatedAt: now,
+        })
+    );
+
+    await withFirestoreRetry(() =>
+      dbInstance.collection('siteRegistry').doc(params.site.id).set({
+        id: params.site.id,
         accessLocked: true,
-        setupProofHash: proof.proofHash,
-        updatedAt: now,
-      });
-
-    await dbInstance.collection('siteRegistry').doc(params.site.id).set({
-      id: params.site.id,
-      accessLocked: true,
-    });
+      })
+    );
 
     const role: AuthRole = proof.role === 'master' ? 'master' : 'supervisor';
     const sessionKeyHash = role === 'master' ? proof.proofHash : siteKeyHash;
 
     await syncSiteSessionProof(params.site.id, sessionKeyHash, role);
 
-    await dbInstance
-      .collection('sites')
-      .doc(params.site.id)
-      .collection('security')
-      .doc('meta')
-      .set({
-        activeKeyHash: siteKeyHash,
-        updatedAt: now,
-      });
+    await withFirestoreRetry(() =>
+      dbInstance
+        .collection('sites')
+        .doc(params.site.id)
+        .collection('security')
+        .doc('meta')
+        .set({
+          activeKeyHash: siteKeyHash,
+          updatedAt: now,
+        })
+    );
 
     return {
       ok: true,
       role,
       keyHash: sessionKeyHash,
+      siteKeyHash,
       site: { ...params.site, accessLocked: true },
     };
   } catch (err: any) {
@@ -1093,7 +1565,7 @@ export async function upgradeLegacySiteAccess(params: {
 export async function rotateSiteAccessCode(params: {
   siteId: string;
   newSiteCode: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<{ ok: true; siteKeyHash: string } | { ok: false; error: string }> {
   const cleanCode = normalizeAccessCode(params.newSiteCode);
   if (cleanCode.length < 4) {
     return {
@@ -1103,12 +1575,13 @@ export async function rotateSiteAccessCode(params: {
   }
 
   try {
+    await waitForFirestorePersistence();
     const metaRef = dbInstance
       .collection('sites')
       .doc(params.siteId)
       .collection('security')
       .doc('meta');
-    const metaSnap = await metaRef.get();
+    const metaSnap = await withFirestoreRetry(() => metaRef.get());
     const oldKeyHash = metaSnap.exists
       ? (metaSnap.data()?.activeKeyHash as string | undefined)
       : undefined;
@@ -1116,21 +1589,25 @@ export async function rotateSiteAccessCode(params: {
     const newKeyHash = await hashSiteCode(params.siteId, cleanCode);
     const now = new Date().toISOString();
 
-    await dbInstance
-      .collection('sites')
-      .doc(params.siteId)
-      .collection('accessKeys')
-      .doc(newKeyHash)
-      .set({
-        active: true,
-        role: 'supervisor',
-        createdAt: now,
-      });
+    await withFirestoreRetry(() =>
+      dbInstance
+        .collection('sites')
+        .doc(params.siteId)
+        .collection('accessKeys')
+        .doc(newKeyHash)
+        .set({
+          active: true,
+          role: 'supervisor',
+          createdAt: now,
+        })
+    );
 
-    await metaRef.set({
-      activeKeyHash: newKeyHash,
-      updatedAt: now,
-    });
+    await withFirestoreRetry(() =>
+      metaRef.set({
+        activeKeyHash: newKeyHash,
+        updatedAt: now,
+      })
+    );
 
     if (oldKeyHash && oldKeyHash !== newKeyHash) {
       await dbInstance
@@ -1142,7 +1619,7 @@ export async function rotateSiteAccessCode(params: {
         .catch(() => {});
     }
 
-    return { ok: true };
+    return { ok: true, siteKeyHash: newKeyHash };
   } catch (err: any) {
     return {
       ok: false,
