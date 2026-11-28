@@ -71,8 +71,8 @@ const TabLoadingFallback: React.FC = () => (
 );
 
 const DashboardShell: React.FC = () => {
-  const { activeSite, currentUser, activeTab, switchTab } = useApp();
-  const isAuthenticated = Boolean(activeSite && currentUser);
+  const { activeSite, activeTab, switchTab } = useApp();
+  const isAuthenticated = Boolean(activeSite);
 
   // Warm all inactive tab chunks in parallel right after authentication for instant mobile tab switching
   useEffect(() => {

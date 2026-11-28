@@ -11,17 +11,20 @@ import type {
   MilestoneRecord,
   SiteRecord,
 } from '../types';
-import { normalizeLoginText } from './storage';
 
 let dbInstance: any = null;
 let authInstance: any = null;
 let appCheckActivated = false;
 let firebaseInitialized = false;
 let initAttempted = false;
-let persistenceReadyPromise: Promise<void> = Promise.resolve();
+let persistenceSettled = true;
 let abortGuardInstalled = false;
 let authHydrated = false;
 let authHydrationPromise: Promise<void> | null = null;
+let authTransitionPromise: Promise<void> | null = null;
+let authRecoveryPromise: Promise<boolean> | null = null;
+let recyclePromise: Promise<boolean> | null = null;
+let lastFreshSignInAt = 0;
 let authInFlightPromise: Promise<
   | { ok: true; uid: string; email: string | null; isAnonymous: boolean }
   | { ok: false; error: any }
@@ -42,6 +45,17 @@ export function isIndexedDbAbortError(err: unknown): boolean {
   );
 }
 
+export function isFirestoreInternalAssertionError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const anyErr = err as { code?: string; message?: string };
+  const code = String(anyErr.code || '').toLowerCase();
+  const msg = String(anyErr.message || '');
+  return (
+    code === 'internal' ||
+    /INTERNAL ASSERTION FAILED|unexpected state/i.test(msg)
+  );
+}
+
 function installIndexedDbAbortGuard(): void {
   if (abortGuardInstalled || typeof window === 'undefined') return;
   abortGuardInstalled = true;
@@ -52,25 +66,93 @@ function installIndexedDbAbortGuard(): void {
         'Recovered from transient browser IndexedDB transaction abort:',
         event.reason?.message || event.reason
       );
+      return;
+    }
+    if (isFirestoreInternalAssertionError(event.reason)) {
+      event.preventDefault();
+      console.warn(
+        'Recovering Firestore client after transient internal state error:',
+        event.reason?.message || event.reason
+      );
+      void recycleFirestoreInstance();
     }
   });
 }
 
 export async function waitForFirestorePersistence(): Promise<void> {
-  try {
-    await Promise.race([
-      persistenceReadyPromise,
-      new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
-    ]);
-  } catch {
-    // Firestore safely falls back to in-memory cache
+  persistenceSettled = true;
+}
+
+export async function recycleFirestoreInstance(): Promise<boolean> {
+  if (typeof window === 'undefined' || !window.firebase) return false;
+  if (recyclePromise) return recyclePromise;
+
+  recyclePromise = (async () => {
+    try {
+      const oldDb = dbInstance;
+      firebaseInitialized = false;
+      dbInstance = null;
+      if (oldDb && typeof oldDb.terminate === 'function') {
+        await withOperationTimeout(oldDb.terminate(), 2000).catch(() => {});
+      }
+      if (Array.isArray(window.firebase.apps) && window.firebase.apps.length > 0) {
+        const defaultApp = window.firebase.app();
+        if (defaultApp && typeof defaultApp.delete === 'function') {
+          await withOperationTimeout(defaultApp.delete(), 2500).catch(() => {});
+        }
+      }
+      authInstance = null;
+      authHydrated = false;
+      authHydrationPromise = null;
+      initAttempted = false;
+      const reinit = initFirebaseApp();
+      return reinit.initialized;
+    } catch {
+      return initFirebaseApp().initialized;
+    }
+  })().finally(() => {
+    recyclePromise = null;
+  });
+
+  return recyclePromise;
+}
+
+export async function resetFirestoreNetwork(): Promise<void> {
+  // Intentionally do not toggle disableNetwork()/enableNetwork() on Firestore 10.8.0
+  // as mid-flight network toggles trigger INTERNAL ASSERTION FAILED: Unexpected state.
+  // Slow or wedged SDK calls fall back automatically to HTTPS Firestore REST API.
+}
+
+export async function ensureFirestoreOnline(): Promise<void> {
+  if (!isFirebaseReady() && initAttempted === false) {
+    initFirebaseApp();
   }
+}
+
+function isTransientFirestoreError(err: any): boolean {
+  if (!err || typeof err !== 'object') return false;
+  if (isIndexedDbAbortError(err) || isFirestoreInternalAssertionError(err)) {
+    return true;
+  }
+  const code = String(err.code || '').toLowerCase();
+  const msg = String(err.message || '').toLowerCase();
+  return (
+    code === 'timeout' ||
+    code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
+    code === 'aborted' ||
+    code === 'resource-exhausted' ||
+    code === 'auth/network-request-failed' ||
+    msg.includes('network') ||
+    msg.includes('offline') ||
+    msg.includes('client is offline')
+  );
 }
 
 function withOperationTimeout<T>(
   promise: Promise<T>,
   ms: number,
-  timeoutMessage = 'Firebase request timed out. Please check your internet connection and try again.'
+  timeoutMessage = 'Connection is slow — switching to fast fallback.'
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = window.setTimeout(() => {
@@ -91,27 +173,258 @@ function withOperationTimeout<T>(
   });
 }
 
+function encodeDocPath(docPath: string): string {
+  return docPath
+    .split('/')
+    .filter(Boolean)
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
+
+function fromFirestoreRestValue(val: any): any {
+  if (!val || typeof val !== 'object') return undefined;
+  if ('nullValue' in val) return null;
+  if ('booleanValue' in val) return Boolean(val.booleanValue);
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  if ('timestampValue' in val) return String(val.timestampValue);
+  if ('stringValue' in val) return String(val.stringValue);
+  if ('arrayValue' in val) {
+    const values = Array.isArray(val.arrayValue?.values)
+      ? val.arrayValue.values
+      : [];
+    return values.map((v: any) => fromFirestoreRestValue(v));
+  }
+  if ('mapValue' in val) {
+    return fromFirestoreRestFields(val.mapValue?.fields || {});
+  }
+  return undefined;
+}
+
+function fromFirestoreRestFields(
+  fields: Record<string, any> | undefined
+): Record<string, any> {
+  const out: Record<string, any> = {};
+  if (!fields || typeof fields !== 'object') return out;
+  for (const [key, rawVal] of Object.entries(fields)) {
+    out[key] = fromFirestoreRestValue(rawVal);
+  }
+  return out;
+}
+
+function toFirestoreRestValue(val: any): any {
+  if (val === null || val === undefined) return { nullValue: null };
+  if (typeof val === 'boolean') return { booleanValue: val };
+  if (typeof val === 'number') {
+    return Number.isInteger(val)
+      ? { integerValue: String(val) }
+      : { doubleValue: val };
+  }
+  if (typeof val === 'string') return { stringValue: val };
+  if (Array.isArray(val)) {
+    return {
+      arrayValue: {
+        values: val
+          .filter((item) => item !== undefined)
+          .map((item) => toFirestoreRestValue(item)),
+      },
+    };
+  }
+  if (typeof val === 'object') {
+    return {
+      mapValue: {
+        fields: toFirestoreRestFields(val),
+      },
+    };
+  }
+  return { stringValue: String(val) };
+}
+
+function toFirestoreRestFields(obj: Record<string, any>): Record<string, any> {
+  const fields: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj || {})) {
+    if (v === undefined) continue;
+    fields[k] = toFirestoreRestValue(v);
+  }
+  return fields;
+}
+
+async function getCurrentIdTokenSafe(forceRefresh = false): Promise<string | null> {
+  const user = authInstance?.currentUser;
+  if (!user || typeof user.getIdToken !== 'function') return null;
+  try {
+    return await withOperationTimeout(user.getIdToken(forceRefresh), 4500);
+  } catch {
+    return null;
+  }
+}
+
+async function firestoreGetDocRest(
+  docPath: string,
+  timeoutMs = 6500
+): Promise<{ exists: boolean; id: string; data: () => any }> {
+  const docId = docPath.split('/').filter(Boolean).pop() || '';
+  const url = `https://firestore.googleapis.com/v1/projects/${BUILT_IN_FIREBASE_CONFIG.projectId}/databases/(default)/documents/${encodeDocPath(
+    docPath
+  )}`;
+
+  const attempt = async (forceTokenRefresh: boolean) => {
+    const token = await getCurrentIdTokenSafe(forceTokenRefresh);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const res = await fetch(url, {
+        method: 'GET',
+        headers,
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      return res;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
+  let res: Response;
+  try {
+    res = await attempt(false);
+    if (res.status === 401) {
+      res = await attempt(true);
+    }
+  } catch (fetchErr: any) {
+    const err: any = new Error(
+      fetchErr?.name === 'AbortError'
+        ? 'Firebase request timed out. Please check your internet connection.'
+        : 'Unable to reach Firebase server. Please check your internet connection.'
+    );
+    err.code = fetchErr?.name === 'AbortError' ? 'timeout' : 'unavailable';
+    throw err;
+  }
+
+  if (res.status === 404) {
+    return {
+      exists: false,
+      id: docId,
+      data: () => undefined,
+    };
+  }
+
+  if (res.status === 403 || res.status === 401) {
+    const err: any = new Error('Missing or insufficient permissions.');
+    err.code = 'permission-denied';
+    throw err;
+  }
+
+  if (!res.ok) {
+    const err: any = new Error('Unable to reach Firebase server.');
+    err.code = 'unavailable';
+    throw err;
+  }
+
+  const json = await res.json();
+  const parsedData = fromFirestoreRestFields(json?.fields || {});
+  return {
+    exists: true,
+    id: docId,
+    data: () => parsedData,
+  };
+}
+
+async function firestoreWriteDocRest(
+  docPath: string,
+  data: Record<string, any>,
+  opts?: { updateMaskFields?: string[]; mustExist?: boolean },
+  timeoutMs = 7000
+): Promise<void> {
+  const params = new URLSearchParams();
+  if (opts?.updateMaskFields?.length) {
+    opts.updateMaskFields.forEach((f) => params.append('updateMask.fieldPaths', f));
+  }
+  if (opts?.mustExist) {
+    params.append('currentDocument.exists', 'true');
+  }
+  const qs = params.toString();
+  const url = `https://firestore.googleapis.com/v1/projects/${BUILT_IN_FIREBASE_CONFIG.projectId}/databases/(default)/documents/${encodeDocPath(
+    docPath
+  )}${qs ? '?' + qs : ''}`;
+
+  const attempt = async (forceTokenRefresh: boolean) => {
+    const token = await getCurrentIdTokenSafe(forceTokenRefresh);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      return await fetch(url, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ fields: toFirestoreRestFields(data) }),
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
+  let res: Response;
+  try {
+    res = await attempt(false);
+    if (res.status === 401) {
+      res = await attempt(true);
+    }
+  } catch (fetchErr: any) {
+    const err: any = new Error(
+      fetchErr?.name === 'AbortError'
+        ? 'Firebase request timed out. Please check your internet connection.'
+        : 'Unable to reach Firebase server. Please check your internet connection.'
+    );
+    err.code = fetchErr?.name === 'AbortError' ? 'timeout' : 'unavailable';
+    throw err;
+  }
+
+  if (res.status === 403 || res.status === 401) {
+    const err: any = new Error('Missing or insufficient permissions.');
+    err.code = 'permission-denied';
+    throw err;
+  }
+
+  if (!res.ok) {
+    const err: any = new Error('Unable to save changes to Firebase server.');
+    err.code = 'unavailable';
+    throw err;
+  }
+}
+
 async function withFirestoreRetry<T = any>(
   operation: () => Promise<any>,
-  timeoutMs = 11000
+  timeoutMs = 5500
 ): Promise<T> {
-  await waitForFirestorePersistence();
   try {
-    return (await withOperationTimeout(
-      operation(),
-      timeoutMs,
-      'Firebase server took too long to respond. Please check your internet connection and try again.'
-    )) as T;
-  } catch (err) {
-    if (isIndexedDbAbortError(err)) {
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 150));
-      return (await withOperationTimeout(
-        operation(),
-        timeoutMs,
-        'Firebase server took too long to respond. Please check your internet connection and try again.'
-      )) as T;
+    return (await withOperationTimeout(operation(), timeoutMs)) as T;
+  } catch (err: any) {
+    if (isFirestoreInternalAssertionError(err)) {
+      await recycleFirestoreInstance();
+      throw err;
     }
-    throw err;
+    if (!isTransientFirestoreError(err)) {
+      throw err;
+    }
+    const isOnlineNow =
+      typeof navigator === 'undefined' || navigator.onLine !== false;
+    if (!isOnlineNow) {
+      throw err;
+    }
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 180));
+    return (await withOperationTimeout(operation(), timeoutMs)) as T;
   }
 }
 
@@ -270,46 +583,35 @@ export function initFirebaseApp(): { initialized: boolean; db: any } {
       }
     }
 
-    if (typeof window.firebase.auth === 'function') {
-      authInstance = window.firebase.auth();
-    }
-
-    if (typeof window.firebase.firestore === 'function') {
-      const alreadyHadDb = Boolean(dbInstance);
-      dbInstance = window.firebase.firestore();
-      firebaseInitialized = true;
-
-      if (!alreadyHadDb) {
-        try {
-          if (typeof dbInstance.settings === 'function') {
-            dbInstance.settings({
-              experimentalAutoDetectLongPolling: true,
-              merge: true,
-            });
-          }
-        } catch {
-          // ignore if settings already locked
-        }
-
-        if (typeof dbInstance.enablePersistence === 'function') {
-          try {
-            persistenceReadyPromise = Promise.resolve(
-              dbInstance.enablePersistence({ synchronizeTabs: true })
-            ).catch((pErr: unknown) => {
-              if (isIndexedDbAbortError(pErr)) {
-                console.warn(
-                  'Firestore IndexedDB persistence aborted; continuing with memory cache.'
-                );
-              }
-            });
-          } catch {
-            persistenceReadyPromise = Promise.resolve();
-          }
-        }
-      }
-    } else {
+    if (
+      typeof window.firebase.auth !== 'function' ||
+      typeof window.firebase.firestore !== 'function'
+    ) {
       initAttempted = false;
       return { initialized: false, db: null };
+    }
+
+    authInstance = window.firebase.auth();
+    const alreadyHadDb = Boolean(dbInstance);
+    dbInstance = window.firebase.firestore();
+    firebaseInitialized = true;
+
+    if (!alreadyHadDb) {
+      try {
+        if (typeof dbInstance.settings === 'function') {
+          // Force long-polling to eliminate 10s+ WebChannel auto-detect stalls in iframes/mobile proxies
+          dbInstance.settings({
+            experimentalForceLongPolling: true,
+            merge: true,
+          });
+        }
+      } catch {
+        // ignore if settings already locked
+      }
+      // Offline records and auth vault are managed cleanly in localStorage + AE_OFFLINE_AUTH_DB,
+      // so we intentionally avoid Firestore multi-tab IndexedDB persistence which triggers
+      // v10.8.0 INTERNAL ASSERTION FAILED: Unexpected state in iframes and PWA reloads.
+      persistenceSettled = true;
     }
 
     return { initialized: true, db: dbInstance };
@@ -406,7 +708,7 @@ async function waitForAuthHydration(auth: any): Promise<void> {
     try {
       await Promise.race([
         auth.authStateReady(),
-        new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 1400)),
       ]);
       authHydrated = true;
       return;
@@ -423,7 +725,7 @@ async function waitForAuthHydration(auth: any): Promise<void> {
         authHydrated = true;
         resolve();
       };
-      const timer = window.setTimeout(done, 1200);
+      const timer = window.setTimeout(done, 1400);
       try {
         const unsub = auth.onAuthStateChanged(
           () => {
@@ -449,16 +751,27 @@ async function waitForAuthHydration(auth: any): Promise<void> {
   await authHydrationPromise;
 }
 
-async function fallbackAuthPersistenceIfAborted(auth: any): Promise<void> {
+async function fallbackAuthPersistenceIfAborted(
+  auth: any,
+  level: 'session' | 'none' = 'session'
+): Promise<void> {
   const Persistence = window.firebase?.auth?.Auth?.Persistence;
   if (!auth || typeof auth.setPersistence !== 'function' || !Persistence) {
     return;
   }
+  if (level === 'none') {
+    try {
+      await withOperationTimeout(auth.setPersistence(Persistence.NONE), 2000);
+    } catch {
+      // ignore
+    }
+    return;
+  }
   try {
-    await auth.setPersistence(Persistence.SESSION);
+    await withOperationTimeout(auth.setPersistence(Persistence.SESSION), 2000);
   } catch {
     try {
-      await auth.setPersistence(Persistence.NONE);
+      await withOperationTimeout(auth.setPersistence(Persistence.NONE), 2000);
     } catch {
       // ignore
     }
@@ -480,14 +793,33 @@ async function ensureAuthInstanceReady(): Promise<any | null> {
   return authInstance || null;
 }
 
-export async function ensureFirebaseAuth(): Promise<
+async function trackedSignOut(auth: any): Promise<void> {
+  if (!auth || typeof auth.signOut !== 'function') return;
+  const run = (async () => {
+    try {
+      await withOperationTimeout(auth.signOut(), 3000);
+    } catch {
+      // ignore
+    }
+  })().finally(() => {
+    if (authTransitionPromise === run) {
+      authTransitionPromise = null;
+    }
+  });
+  authTransitionPromise = run;
+  await run;
+}
+
+export async function ensureFirebaseAuth(
+  forceTokenRefresh = false
+): Promise<
   { ok: true; uid: string; email: string | null; isAnonymous: boolean } | { ok: false; error: any }
 > {
-  if (authInFlightPromise) {
+  if (authInFlightPromise && !forceTokenRefresh) {
     return authInFlightPromise;
   }
 
-  authInFlightPromise = (async () => {
+  const runAuth = (async () => {
     const auth = await ensureAuthInstanceReady();
     if (!isFirebaseReady()) {
       return { ok: false as const, error: new Error('Firebase unavailable') };
@@ -502,25 +834,93 @@ export async function ensureFirebaseAuth(): Promise<
     }
 
     try {
+      if (authTransitionPromise) {
+        await authTransitionPromise;
+      }
       await waitForAuthHydration(auth);
-      // Let any pending Google redirect result finish reading before anonymous auth runs
       await checkGoogleRedirectOwner();
-
-      if (auth.currentUser) {
-        return {
-          ok: true as const,
-          uid: auth.currentUser.uid,
-          email: auth.currentUser.email || null,
-          isAnonymous: Boolean(auth.currentUser.isAnonymous),
-        };
+      if (authTransitionPromise) {
+        await authTransitionPromise;
       }
 
-      try {
+      if (auth.currentUser) {
+        try {
+          let shouldForceRefresh = forceTokenRefresh;
+          if (
+            !shouldForceRefresh &&
+            typeof auth.currentUser.getIdTokenResult === 'function'
+          ) {
+            try {
+              const tokenRes = await withOperationTimeout<any>(
+                auth.currentUser.getIdTokenResult(false),
+                3500
+              );
+              const expMs = tokenRes?.expirationTime
+                ? Date.parse(tokenRes.expirationTime)
+                : 0;
+              if (!expMs || expMs - Date.now() < 3 * 60 * 1000) {
+                shouldForceRefresh = true;
+              }
+            } catch {
+              // fallback to direct getIdToken
+            }
+          }
+          await withOperationTimeout(
+            auth.currentUser.getIdToken(shouldForceRefresh),
+            8000,
+            'Connection is slow — retrying Firebase session.'
+          );
+          if (shouldForceRefresh) {
+            await new Promise<void>((resolve) => window.setTimeout(resolve, 260));
+          }
+          return {
+            ok: true as const,
+            uid: auth.currentUser.uid,
+            email: auth.currentUser.email || null,
+            isAnonymous: Boolean(auth.currentUser.isAnonymous),
+          };
+        } catch (tokenErr: any) {
+          const tCode = String(tokenErr?.code || '').toLowerCase();
+          const recoverableTokenErr =
+            tCode === 'auth/user-token-expired' ||
+            tCode === 'auth/user-disabled' ||
+            tCode === 'auth/user-not-found' ||
+            tCode === 'auth/invalid-user-token' ||
+            tCode === 'auth/token-expired' ||
+            isIndexedDbAbortError(tokenErr) ||
+            forceTokenRefresh;
+          if (!recoverableTokenErr) {
+            throw tokenErr;
+          }
+          await trackedSignOut(auth);
+        }
+      }
+
+      const signInAnonAndWaitToken = async () => {
         const cred = await withOperationTimeout<any>(
           auth.signInAnonymously(),
-          10000,
-          'Firebase authentication timed out. Check your internet connection and retry.'
+          8000,
+          'Firebase authentication timed out.'
         );
+        lastFreshSignInAt = Date.now();
+        if (cred?.user && typeof cred.user.getIdToken === 'function') {
+          await withOperationTimeout(
+            cred.user.getIdToken(true),
+            7000
+          ).catch(() => {});
+        }
+        // Yield briefly so Firestore's internal credential listener attaches the fresh JWT before first query
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 280));
+        return cred;
+      };
+
+      const shouldFallbackAuthStorage = (e: any) =>
+        isIndexedDbAbortError(e) ||
+        isFirestoreInternalAssertionError(e) ||
+        e?.code === 'timeout';
+
+      try {
+        const cred = await signInAnonAndWaitToken();
         return {
           ok: true as const,
           uid: cred.user.uid,
@@ -528,30 +928,133 @@ export async function ensureFirebaseAuth(): Promise<
           isAnonymous: Boolean(cred.user.isAnonymous),
         };
       } catch (anonErr: any) {
-        if (isIndexedDbAbortError(anonErr)) {
-          await fallbackAuthPersistenceIfAborted(auth);
-          const cred = await withOperationTimeout<any>(
-            auth.signInAnonymously(),
-            10000,
-            'Firebase authentication timed out. Check your internet connection and retry.'
-          );
-          return {
-            ok: true as const,
-            uid: cred.user.uid,
-            email: cred.user.email || null,
-            isAnonymous: Boolean(cred.user.isAnonymous),
-          };
+        if (shouldFallbackAuthStorage(anonErr)) {
+          await fallbackAuthPersistenceIfAborted(auth, 'session');
+          try {
+            const cred = await signInAnonAndWaitToken();
+            return {
+              ok: true as const,
+              uid: cred.user.uid,
+              email: cred.user.email || null,
+              isAnonymous: Boolean(cred.user.isAnonymous),
+            };
+          } catch (sessionErr: any) {
+            if (shouldFallbackAuthStorage(sessionErr)) {
+              await fallbackAuthPersistenceIfAborted(auth, 'none');
+              const cred = await signInAnonAndWaitToken();
+              return {
+                ok: true as const,
+                uid: cred.user.uid,
+                email: cred.user.email || null,
+                isAnonymous: Boolean(cred.user.isAnonymous),
+              };
+            }
+            throw sessionErr;
+          }
         }
         throw anonErr;
       }
     } catch (err: any) {
       return { ok: false as const, error: err };
     }
-  })().finally(() => {
-    authInFlightPromise = null;
-  });
+  })();
 
-  return authInFlightPromise;
+  if (!forceTokenRefresh) {
+    authInFlightPromise = runAuth.finally(() => {
+      if (authInFlightPromise === runAuth) {
+        authInFlightPromise = null;
+      }
+    });
+    return authInFlightPromise;
+  }
+
+  return runAuth;
+}
+
+async function recoverFirebaseAuthSession(hardReset = false): Promise<boolean> {
+  if (authRecoveryPromise) {
+    return authRecoveryPromise;
+  }
+  const run = (async () => {
+    if (authInFlightPromise) {
+      await authInFlightPromise.catch(() => {});
+    }
+    if (!hardReset || Date.now() - lastFreshSignInAt < 5000) {
+      const refreshed = await ensureFirebaseAuth(true);
+      if (refreshed.ok) {
+        return true;
+      }
+    }
+    const auth = await ensureAuthInstanceReady();
+    if (!auth) return false;
+    await trackedSignOut(auth);
+    const fresh = await ensureFirebaseAuth(true);
+    return fresh.ok;
+  })().finally(() => {
+    if (authRecoveryPromise === run) {
+      authRecoveryPromise = null;
+    }
+  });
+  authRecoveryPromise = run;
+  return run;
+}
+
+async function getDocWithAuthRecovery(docRef: any): Promise<any> {
+  const docPath = String(docRef?.path || '');
+  try {
+    return await withOperationTimeout(docRef.get(), 4500);
+  } catch (err: any) {
+    if (isFirestoreInternalAssertionError(err)) {
+      void recycleFirestoreInstance();
+      if (docPath) {
+        return await firestoreGetDocRest(docPath);
+      }
+    }
+
+    if (err?.code === 'permission-denied') {
+      const softOk = await recoverFirebaseAuthSession(false);
+      if (softOk && docPath) {
+        try {
+          return await firestoreGetDocRest(docPath);
+        } catch (restErr: any) {
+          if (restErr?.code !== 'permission-denied') throw restErr;
+        }
+      }
+      const hardOk = await recoverFirebaseAuthSession(true);
+      if (!hardOk) throw err;
+      if (docPath) {
+        return await firestoreGetDocRest(docPath);
+      }
+      return await withFirestoreRetry(() => docRef.get({ source: 'server' }));
+    }
+
+    if (isTransientFirestoreError(err) && docPath) {
+      return await firestoreGetDocRest(docPath);
+    }
+    throw err;
+  }
+}
+
+async function setDocSmart(
+  docPath: string,
+  data: Record<string, any>,
+  sdkWrite: () => Promise<any>,
+  opts?: { updateMaskFields?: string[]; mustExist?: boolean }
+): Promise<void> {
+  try {
+    await withOperationTimeout(sdkWrite(), 5500);
+  } catch (err: any) {
+    if (isFirestoreInternalAssertionError(err)) {
+      void recycleFirestoreInstance();
+      await firestoreWriteDocRest(docPath, data, opts);
+      return;
+    }
+    if (isTransientFirestoreError(err)) {
+      await firestoreWriteDocRest(docPath, data, opts);
+      return;
+    }
+    throw err;
+  }
 }
 
 export function getCurrentAuthUserInfo(): {
@@ -759,14 +1262,20 @@ export async function checkGoogleRedirectOwner(): Promise<{
     redirectResultPromise = (async () => {
       const hadPendingRedirect = consumePendingGoogleRedirect();
       await waitForAuthHydration(auth);
-      try {
-        const res = await auth.getRedirectResult();
-        if (res?.user?.email && !res.user.isAnonymous) {
-          return { email: res.user.email, uid: res.user.uid };
-        }
-      } catch (err) {
-        if (isIndexedDbAbortError(err)) {
-          await fallbackAuthPersistenceIfAborted(auth);
+      if (hadPendingRedirect) {
+        try {
+          const res = await withOperationTimeout<any>(
+            auth.getRedirectResult(),
+            4500,
+            'Google redirect check timed out.'
+          );
+          if (res?.user?.email && !res.user.isAnonymous) {
+            return { email: res.user.email, uid: res.user.uid };
+          }
+        } catch (err) {
+          if (isIndexedDbAbortError(err)) {
+            await fallbackAuthPersistenceIfAborted(auth);
+          }
         }
       }
 
@@ -776,11 +1285,7 @@ export async function checkGoogleRedirectOwner(): Promise<{
           return { email: cur.email, uid: cur.uid };
         }
         // Clear stale Google recovery session on normal reload so Authorized Site Login always shows first
-        try {
-          await auth.signOut();
-        } catch {
-          // ignore
-        }
+        await trackedSignOut(auth);
       }
       return { email: null, uid: null };
     })();
@@ -799,7 +1304,7 @@ export async function signOutOwnerGoogleIfActive(): Promise<void> {
   try {
     const cur = authInstance.currentUser;
     if (cur && !cur.isAnonymous) {
-      await authInstance.signOut();
+      await trackedSignOut(authInstance);
     }
   } catch {
     // ignore
@@ -814,9 +1319,10 @@ export async function getCompanySecurityMeta(): Promise<
   if (!auth.ok) return { ok: false, error: auth.error };
 
   try {
-    const snap = await withFirestoreRetry(() =>
-      dbInstance.collection('companyConfig').doc('security_meta').get()
+    const snap = await getDocWithAuthRecovery(
+      dbInstance.collection('companyConfig').doc('security_meta')
     );
+
     if (!snap.exists) {
       return { ok: true, configured: false, meta: null };
     }
@@ -868,46 +1374,63 @@ export async function setupCompanySecurity(params: {
   }
 
   try {
-    await waitForFirestorePersistence();
     const [masterHash, setupHash] = await Promise.all([
       hashMasterCode(cleanMaster),
       hashSetupCode(cleanSetup),
     ]);
     const now = new Date().toISOString();
 
-    await withFirestoreRetry(() =>
-      dbInstance
-        .collection('companyVault')
-        .doc('hashes')
-        .set({ masterKeyHash: masterHash, setupKeyHash: setupHash, updatedAt: now })
+    await setDocSmart(
+      'companyVault/hashes',
+      { masterKeyHash: masterHash, setupKeyHash: setupHash, updatedAt: now },
+      () =>
+        dbInstance
+          .collection('companyVault')
+          .doc('hashes')
+          .set({ masterKeyHash: masterHash, setupKeyHash: setupHash, updatedAt: now })
     );
 
-    await withFirestoreRetry(() =>
-      Promise.all([
-        dbInstance
-          .collection('companyAuth')
-          .doc(masterHash)
-          .set({ role: 'master', active: true, updatedAt: now }),
-        dbInstance
-          .collection('companyAuth')
-          .doc(setupHash)
-          .set({ role: 'setup', active: true, updatedAt: now }),
-      ])
-    );
+    await Promise.all([
+      setDocSmart(
+        `companyAuth/${masterHash}`,
+        { role: 'master', active: true, updatedAt: now },
+        () =>
+          dbInstance
+            .collection('companyAuth')
+            .doc(masterHash)
+            .set({ role: 'master', active: true, updatedAt: now })
+      ),
+      setDocSmart(
+        `companyAuth/${setupHash}`,
+        { role: 'setup', active: true, updatedAt: now },
+        () =>
+          dbInstance
+            .collection('companyAuth')
+            .doc(setupHash)
+            .set({ role: 'setup', active: true, updatedAt: now })
+      ),
+    ]);
 
-    await withFirestoreRetry(() =>
-      dbInstance.collection('companyConfig').doc('security_meta').set({
+    await setDocSmart(
+      'companyConfig/security_meta',
+      {
         initialized: true,
         ownerEmail: cleanEmail,
         updatedAt: now,
-      })
+      },
+      () =>
+        dbInstance.collection('companyConfig').doc('security_meta').set({
+          initialized: true,
+          ownerEmail: cleanEmail,
+          updatedAt: now,
+        })
     );
 
     return { ok: true, masterKeyHash: masterHash };
   } catch (err: any) {
     return {
       ok: false,
-      error: err?.message || 'Failed to save security configuration.',
+      error: formatAuthErrorMessage(err, 'Failed to save security configuration.'),
     };
   }
 }
@@ -956,9 +1479,8 @@ export async function resetCompanyCodesViaOwner(params: {
   }
 
   try {
-    await waitForFirestorePersistence();
     const vaultRef = dbInstance.collection('companyVault').doc('hashes');
-    const oldVaultSnap = await withFirestoreRetry(() => vaultRef.get());
+    const oldVaultSnap = await getDocWithAuthRecovery(vaultRef);
     const oldMasterHash = oldVaultSnap.exists
       ? (oldVaultSnap.data()?.masterKeyHash as string | undefined)
       : undefined;
@@ -971,29 +1493,40 @@ export async function resetCompanyCodesViaOwner(params: {
     const now = new Date().toISOString();
 
     const authWrites: Promise<void>[] = [
-      dbInstance
-        .collection('companyAuth')
-        .doc(newMasterHash)
-        .set({ role: 'master', active: true, updatedAt: now }),
+      setDocSmart(
+        `companyAuth/${newMasterHash}`,
+        { role: 'master', active: true, updatedAt: now },
+        () =>
+          dbInstance
+            .collection('companyAuth')
+            .doc(newMasterHash)
+            .set({ role: 'master', active: true, updatedAt: now })
+      ),
     ];
 
     if (cleanSetup && nextSetupHash) {
       authWrites.push(
-        dbInstance
-          .collection('companyAuth')
-          .doc(nextSetupHash)
-          .set({ role: 'setup', active: true, updatedAt: now })
+        setDocSmart(
+          `companyAuth/${nextSetupHash}`,
+          { role: 'setup', active: true, updatedAt: now },
+          () =>
+            dbInstance
+              .collection('companyAuth')
+              .doc(nextSetupHash)
+              .set({ role: 'setup', active: true, updatedAt: now })
+        )
       );
     }
 
-    await withFirestoreRetry(() => Promise.all(authWrites));
+    await Promise.all(authWrites);
 
-    await withFirestoreRetry(() =>
-      vaultRef.set({
-        masterKeyHash: newMasterHash,
-        ...(nextSetupHash ? { setupKeyHash: nextSetupHash } : {}),
-        updatedAt: now,
-      })
+    const nextVaultPayload = {
+      masterKeyHash: newMasterHash,
+      ...(nextSetupHash ? { setupKeyHash: nextSetupHash } : {}),
+      updatedAt: now,
+    };
+    await setDocSmart('companyVault/hashes', nextVaultPayload, () =>
+      vaultRef.set(nextVaultPayload)
     );
 
     const cleanupOps: Promise<void>[] = [];
@@ -1013,12 +1546,19 @@ export async function resetCompanyCodesViaOwner(params: {
     const currentEmail = cur.email.trim().toLowerCase();
     const targetOwnerEmail = cleanOwnerEmail || currentEmail;
     if (cleanOwnerEmail && cleanOwnerEmail !== currentEmail) {
-      await withFirestoreRetry(() =>
-        dbInstance.collection('companyConfig').doc('security_meta').set({
+      await setDocSmart(
+        'companyConfig/security_meta',
+        {
           initialized: true,
           ownerEmail: cleanOwnerEmail,
           updatedAt: now,
-        })
+        },
+        () =>
+          dbInstance.collection('companyConfig').doc('security_meta').set({
+            initialized: true,
+            ownerEmail: cleanOwnerEmail,
+            updatedAt: now,
+          })
       );
     }
 
@@ -1031,51 +1571,63 @@ export async function resetCompanyCodesViaOwner(params: {
           'This Google account does not match the registered Owner recovery email.',
       };
     }
-    return { ok: false, error: err?.message || 'Failed to reset codes.' };
+    return {
+      ok: false,
+      error: formatAuthErrorMessage(err, 'Failed to reset codes.'),
+    };
   }
 }
 
 export async function verifySetupOrMasterProof(
   code: string
-): Promise<{ valid: boolean; proofHash: string; role: 'master' | 'setup' | null }> {
+): Promise<{
+  valid: boolean;
+  proofHash: string;
+  role: 'master' | 'setup' | null;
+  error?: string;
+}> {
   const clean = normalizeAccessCode(code);
   if (!clean) return { valid: false, proofHash: '', role: null };
 
   await waitForFirestorePersistence();
-  const [masterHash, siteHash] = [
-    await hashMasterCode(clean),
-    await hashSetupCode(clean),
-  ];
-  const setupHash = siteHash;
+  const [masterHash, setupHash] = await Promise.all([
+    hashMasterCode(clean),
+    hashSetupCode(clean),
+  ]);
 
-  try {
-    const masterDoc = await withFirestoreRetry(() =>
-      dbInstance.collection('companyAuth').doc(masterHash).get()
-    );
-    if (
-      masterDoc.exists &&
-      masterDoc.data()?.active === true &&
-      masterDoc.data()?.role === 'master'
-    ) {
-      return { valid: true, proofHash: masterHash, role: 'master' };
-    }
-  } catch {
-    // ignore
+  const [masterRes, setupRes] = await Promise.allSettled([
+    getDocWithAuthRecovery(dbInstance.collection('companyAuth').doc(masterHash)),
+    getDocWithAuthRecovery(dbInstance.collection('companyAuth').doc(setupHash)),
+  ]);
+
+  if (
+    masterRes.status === 'fulfilled' &&
+    masterRes.value.exists &&
+    masterRes.value.data()?.active === true &&
+    masterRes.value.data()?.role === 'master'
+  ) {
+    return { valid: true, proofHash: masterHash, role: 'master' };
   }
 
-  try {
-    const setupDoc = await withFirestoreRetry(() =>
-      dbInstance.collection('companyAuth').doc(setupHash).get()
-    );
-    if (
-      setupDoc.exists &&
-      setupDoc.data()?.active === true &&
-      setupDoc.data()?.role === 'setup'
-    ) {
-      return { valid: true, proofHash: setupHash, role: 'setup' };
-    }
-  } catch {
-    // ignore
+  if (
+    setupRes.status === 'fulfilled' &&
+    setupRes.value.exists &&
+    setupRes.value.data()?.active === true &&
+    setupRes.value.data()?.role === 'setup'
+  ) {
+    return { valid: true, proofHash: setupHash, role: 'setup' };
+  }
+
+  if (masterRes.status === 'rejected' && setupRes.status === 'rejected') {
+    return {
+      valid: false,
+      proofHash: '',
+      role: null,
+      error: formatAuthErrorMessage(
+        masterRes.reason || setupRes.reason,
+        'Unable to reach Firebase security service.'
+      ),
+    };
   }
 
   return { valid: false, proofHash: '', role: null };
@@ -1095,17 +1647,32 @@ export async function checkSiteStatus(
   }
 
   try {
-    const regSnap = await withFirestoreRetry(() =>
-      dbInstance.collection('siteRegistry').doc(siteId).get()
+    const regSnap = await getDocWithAuthRecovery(
+      dbInstance.collection('siteRegistry').doc(siteId)
     );
     if (regSnap.exists) {
       return { ok: true, state: { status: 'locked' } };
     }
 
+    const siteDocPath = `sites/${siteId}`;
     try {
-      const legacySnap = await withFirestoreRetry(() =>
-        dbInstance.collection('sites').doc(siteId).get()
-      );
+      let legacySnap: any;
+      try {
+        legacySnap = await withOperationTimeout(
+          dbInstance.collection('sites').doc(siteId).get(),
+          4500
+        );
+      } catch (sdkErr: any) {
+        if (isFirestoreInternalAssertionError(sdkErr)) {
+          void recycleFirestoreInstance();
+          legacySnap = await firestoreGetDocRest(siteDocPath);
+        } else if (isTransientFirestoreError(sdkErr)) {
+          legacySnap = await firestoreGetDocRest(siteDocPath);
+        } else {
+          throw sdkErr;
+        }
+      }
+
       if (legacySnap.exists) {
         const data = legacySnap.data() as Omit<SiteRecord, 'id'>;
         if (data.accessLocked) {
@@ -1123,41 +1690,73 @@ export async function checkSiteStatus(
       }
       return {
         ok: false,
-        error: siteErr?.message || 'Unable to verify site status.',
+        error: formatAuthErrorMessage(siteErr, 'Unable to verify site status.'),
       };
     }
   } catch (err: any) {
     return {
       ok: false,
-      error: err?.message || 'Unable to reach Firebase security service.',
+      error: formatAuthErrorMessage(
+        err,
+        'Unable to reach Firebase security service.'
+      ),
     };
   }
 }
+
+export type SessionSyncResult = 'ok' | 'invalid' | 'transient';
 
 export async function syncSiteSessionProof(
   siteId: string,
   keyHash: string,
   role: AuthRole
-): Promise<boolean> {
+): Promise<SessionSyncResult> {
   const auth = await ensureFirebaseAuth();
-  if (!auth.ok) return false;
+  if (!auth.ok) {
+    const errCode = String(auth.error?.code || '').toLowerCase();
+    return errCode === 'permission-denied' ? 'invalid' : 'transient';
+  }
 
-  try {
-    await withFirestoreRetry(() =>
+  const writeSession = async (uid: string) => {
+    const payload = {
+      keyHash,
+      role,
+      updatedAt: new Date().toISOString(),
+    };
+    await setDocSmart(`sites/${siteId}/sessions/${uid}`, payload, () =>
       dbInstance
         .collection('sites')
         .doc(siteId)
         .collection('sessions')
-        .doc(auth.uid)
-        .set({
-          keyHash,
-          role,
-          updatedAt: new Date().toISOString(),
-        })
+        .doc(uid)
+        .set(payload)
     );
-    return true;
-  } catch {
-    return false;
+  };
+
+  try {
+    await writeSession(auth.uid);
+    return 'ok';
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      const recovered = await recoverFirebaseAuthSession(false);
+      if (recovered && authInstance?.currentUser?.uid) {
+        try {
+          await firestoreWriteDocRest(
+            `sites/${siteId}/sessions/${authInstance.currentUser.uid}`,
+            {
+              keyHash,
+              role,
+              updatedAt: new Date().toISOString(),
+            }
+          );
+          return 'ok';
+        } catch (retryErr: any) {
+          return retryErr?.code === 'permission-denied' ? 'invalid' : 'transient';
+        }
+      }
+      return 'invalid';
+    }
+    return 'transient';
   }
 }
 
@@ -1177,7 +1776,6 @@ export async function clearSiteSessionProof(siteId: string): Promise<void> {
 
 export async function authenticateLockedSite(params: {
   siteId: string;
-  username: string;
   accessCode: string;
 }): Promise<
   | {
@@ -1209,44 +1807,45 @@ export async function authenticateLockedSite(params: {
     let verifiedRole: AuthRole | null = null;
     let provenHash = '';
 
-    // 1. Check Master Passcode (allows Owner / Project Head across all sites)
-    try {
-      const masterSnap = await withFirestoreRetry(() =>
-        dbInstance.collection('companyAuth').doc(masterHash).get()
-      );
-      if (
-        masterSnap.exists &&
-        masterSnap.data()?.active === true &&
-        masterSnap.data()?.role === 'master'
-      ) {
-        verifiedRole = 'master';
-        provenHash = masterHash;
-      }
-    } catch {
-      // ignore
-    }
+    // 1. Check Master Passcode & Site Access Code in parallel with automatic auth recovery
+    const [masterRes, keyRes] = await Promise.allSettled([
+      getDocWithAuthRecovery(dbInstance.collection('companyAuth').doc(masterHash)),
+      getDocWithAuthRecovery(
+        dbInstance
+          .collection('sites')
+          .doc(params.siteId)
+          .collection('accessKeys')
+          .doc(siteHash)
+      ),
+    ]);
 
-    // 2. Otherwise check Site-specific Access Code
-    if (!verifiedRole) {
-      try {
-        const keySnap = await withFirestoreRetry(() =>
-          dbInstance
-            .collection('sites')
-            .doc(params.siteId)
-            .collection('accessKeys')
-            .doc(siteHash)
-            .get()
-        );
-        if (keySnap.exists && keySnap.data()?.active === true) {
-          verifiedRole = 'supervisor';
-          provenHash = siteHash;
-        }
-      } catch {
-        // ignore
-      }
+    if (
+      masterRes.status === 'fulfilled' &&
+      masterRes.value.exists &&
+      masterRes.value.data()?.active === true &&
+      masterRes.value.data()?.role === 'master'
+    ) {
+      verifiedRole = 'master';
+      provenHash = masterHash;
+    } else if (
+      keyRes.status === 'fulfilled' &&
+      keyRes.value.exists &&
+      keyRes.value.data()?.active === true
+    ) {
+      verifiedRole = 'supervisor';
+      provenHash = siteHash;
     }
 
     if (!verifiedRole || !provenHash) {
+      if (masterRes.status === 'rejected' && keyRes.status === 'rejected') {
+        return {
+          ok: false,
+          error: formatAuthErrorMessage(
+            masterRes.reason || keyRes.reason,
+            'Unable to reach Firebase server. Please check your internet connection and retry.'
+          ),
+        };
+      }
       return {
         ok: false,
         error: 'Access Denied! Invalid Site or Master Access Code.',
@@ -1254,20 +1853,23 @@ export async function authenticateLockedSite(params: {
     }
 
     // 3. Record server-verified session doc before reading protected site record
-    const sessionOk = await syncSiteSessionProof(
+    const sessionStatus = await syncSiteSessionProof(
       params.siteId,
       provenHash,
       verifiedRole
     );
-    if (!sessionOk) {
+    if (sessionStatus !== 'ok') {
       return {
         ok: false,
-        error: 'Access Denied! Unable to verify secure site session.',
+        error:
+          sessionStatus === 'invalid'
+            ? 'Access Denied! Unable to verify secure site session.'
+            : 'Unable to reach Firebase right now. Please check your internet connection and try again.',
       };
     }
 
-    const siteSnap = await withFirestoreRetry(() =>
-      dbInstance.collection('sites').doc(params.siteId).get()
+    const siteSnap = await getDocWithAuthRecovery(
+      dbInstance.collection('sites').doc(params.siteId)
     );
     if (!siteSnap.exists) {
       await clearSiteSessionProof(params.siteId);
@@ -1277,32 +1879,16 @@ export async function authenticateLockedSite(params: {
     const siteData = siteSnap.data() as Omit<SiteRecord, 'id'>;
     const site: SiteRecord = { id: siteSnap.id, ...siteData };
 
-    // Supervisors must match the assigned supervisor name; Master/Owner can enter their own or supervisor name
-    if (
-      verifiedRole === 'supervisor' &&
-      site.supervisor &&
-      normalizeLoginText(site.supervisor) !== normalizeLoginText(params.username)
-    ) {
-      await clearSiteSessionProof(params.siteId);
-      return {
-        ok: false,
-        error: 'Access Denied! Incorrect Supervisor Name for this site.',
-      };
-    }
-
     let activeSiteKeyHash: string | undefined =
       verifiedRole === 'supervisor' ? siteHash : undefined;
     if (verifiedRole === 'master') {
       try {
-        const siteMetaSnap = await withFirestoreRetry(
-          () =>
-            dbInstance
-              .collection('sites')
-              .doc(params.siteId)
-              .collection('security')
-              .doc('meta')
-              .get(),
-          4000
+        const siteMetaSnap = await getDocWithAuthRecovery(
+          dbInstance
+            .collection('sites')
+            .doc(params.siteId)
+            .collection('security')
+            .doc('meta')
         );
         const fetchedHash = siteMetaSnap.exists
           ? (siteMetaSnap.data()?.activeKeyHash as string | undefined)
@@ -1325,7 +1911,7 @@ export async function authenticateLockedSite(params: {
   } catch (err: any) {
     return {
       ok: false,
-      error: err?.message || 'Authentication failed.',
+      error: formatAuthErrorMessage(err, 'Authentication failed.'),
     };
   }
 }
@@ -1333,7 +1919,7 @@ export async function authenticateLockedSite(params: {
 export async function registerNewSiteWithCode(params: {
   siteId: string;
   siteName: string;
-  supervisorName: string;
+  supervisorName?: string;
   setupCode: string;
   siteAccessCode: string;
 }): Promise<
@@ -1365,6 +1951,7 @@ export async function registerNewSiteWithCode(params: {
       return {
         ok: false,
         error:
+          proof.error ||
           'Invalid Company Setup Code! Only authorized Supervisors or Owner can register a new site.',
       };
     }
@@ -1374,41 +1961,58 @@ export async function registerNewSiteWithCode(params: {
     const newSite: SiteRecord = {
       id: params.siteId,
       name: params.siteName.trim(),
-      supervisor: params.supervisorName.trim(),
+      supervisor: (params.supervisorName || '').trim(),
       accessLocked: true,
       createdAt: now,
       updatedAt: now,
     };
 
     // 1. Create protected site record with proof hash
-    await withFirestoreRetry(() =>
-      dbInstance
-        .collection('sites')
-        .doc(params.siteId)
-        .set({ ...newSite, setupProofHash: proof.proofHash })
+    await setDocSmart(
+      `sites/${params.siteId}`,
+      { ...newSite, setupProofHash: proof.proofHash },
+      () =>
+        dbInstance
+          .collection('sites')
+          .doc(params.siteId)
+          .set({ ...newSite, setupProofHash: proof.proofHash })
     );
 
     // 2. Create hashed site key doc
-    await withFirestoreRetry(() =>
-      dbInstance
-        .collection('sites')
-        .doc(params.siteId)
-        .collection('accessKeys')
-        .doc(siteKeyHash)
-        .set({
-          active: true,
-          role: 'supervisor',
-          setupProofHash: proof.proofHash,
-          createdAt: now,
-        })
+    await setDocSmart(
+      `sites/${params.siteId}/accessKeys/${siteKeyHash}`,
+      {
+        active: true,
+        role: 'supervisor',
+        setupProofHash: proof.proofHash,
+        createdAt: now,
+      },
+      () =>
+        dbInstance
+          .collection('sites')
+          .doc(params.siteId)
+          .collection('accessKeys')
+          .doc(siteKeyHash)
+          .set({
+            active: true,
+            role: 'supervisor',
+            setupProofHash: proof.proofHash,
+            createdAt: now,
+          })
     );
 
     // 3. Create minimal siteRegistry existence marker (no sensitive fields)
-    await withFirestoreRetry(() =>
-      dbInstance.collection('siteRegistry').doc(params.siteId).set({
+    await setDocSmart(
+      `siteRegistry/${params.siteId}`,
+      {
         id: params.siteId,
         accessLocked: true,
-      })
+      },
+      () =>
+        dbInstance.collection('siteRegistry').doc(params.siteId).set({
+          id: params.siteId,
+          accessLocked: true,
+        })
     );
 
     const role: AuthRole = proof.role === 'master' ? 'master' : 'supervisor';
@@ -1418,16 +2022,22 @@ export async function registerNewSiteWithCode(params: {
     await syncSiteSessionProof(params.siteId, sessionKeyHash, role);
 
     // 4. Store active site key pointer inside protected security/meta doc for clean rotation
-    await withFirestoreRetry(() =>
-      dbInstance
-        .collection('sites')
-        .doc(params.siteId)
-        .collection('security')
-        .doc('meta')
-        .set({
-          activeKeyHash: siteKeyHash,
-          updatedAt: now,
-        })
+    await setDocSmart(
+      `sites/${params.siteId}/security/meta`,
+      {
+        activeKeyHash: siteKeyHash,
+        updatedAt: now,
+      },
+      () =>
+        dbInstance
+          .collection('sites')
+          .doc(params.siteId)
+          .collection('security')
+          .doc('meta')
+          .set({
+            activeKeyHash: siteKeyHash,
+            updatedAt: now,
+          })
     );
 
     return {
@@ -1440,14 +2050,13 @@ export async function registerNewSiteWithCode(params: {
   } catch (err: any) {
     return {
       ok: false,
-      error: err?.message || 'Failed to register new site.',
+      error: formatAuthErrorMessage(err, 'Failed to register new site.'),
     };
   }
 }
 
 export async function upgradeLegacySiteAccess(params: {
   site: SiteRecord;
-  username: string;
   setupOrMasterCode: string;
   newSiteAccessCode: string;
 }): Promise<
@@ -1479,55 +2088,69 @@ export async function upgradeLegacySiteAccess(params: {
       return {
         ok: false,
         error:
+          proof.error ||
           'Invalid Company Setup Code or Master Passcode! Required once to lock this existing site.',
-      };
-    }
-
-    if (
-      proof.role !== 'master' &&
-      params.site.supervisor &&
-      normalizeLoginText(params.site.supervisor) !==
-        normalizeLoginText(params.username)
-    ) {
-      return {
-        ok: false,
-        error: 'Access Denied! Incorrect Supervisor Name for this site.',
       };
     }
 
     const siteKeyHash = await hashSiteCode(params.site.id, cleanSiteCode);
     const now = new Date().toISOString();
 
-    await withFirestoreRetry(() =>
-      dbInstance
-        .collection('sites')
-        .doc(params.site.id)
-        .collection('accessKeys')
-        .doc(siteKeyHash)
-        .set({
-          active: true,
-          role: 'supervisor',
-          setupProofHash: proof.proofHash,
-          createdAt: now,
-        })
+    await setDocSmart(
+      `sites/${params.site.id}/accessKeys/${siteKeyHash}`,
+      {
+        active: true,
+        role: 'supervisor',
+        setupProofHash: proof.proofHash,
+        createdAt: now,
+      },
+      () =>
+        dbInstance
+          .collection('sites')
+          .doc(params.site.id)
+          .collection('accessKeys')
+          .doc(siteKeyHash)
+          .set({
+            active: true,
+            role: 'supervisor',
+            setupProofHash: proof.proofHash,
+            createdAt: now,
+          })
     );
 
-    await withFirestoreRetry(() =>
-      dbInstance
-        .collection('sites')
-        .doc(params.site.id)
-        .update({
-          accessLocked: true,
-          setupProofHash: proof.proofHash,
-          updatedAt: now,
-        })
+    await setDocSmart(
+      `sites/${params.site.id}`,
+      {
+        accessLocked: true,
+        setupProofHash: proof.proofHash,
+        updatedAt: now,
+      },
+      () =>
+        dbInstance
+          .collection('sites')
+          .doc(params.site.id)
+          .update({
+            accessLocked: true,
+            setupProofHash: proof.proofHash,
+            updatedAt: now,
+          }),
+      {
+        updateMaskFields: ['accessLocked', 'setupProofHash', 'updatedAt'],
+        mustExist: true,
+      }
     );
 
-    await withFirestoreRetry(() =>
-      dbInstance.collection('siteRegistry').doc(params.site.id).set({
+    await setDocSmart(
+      `siteRegistry/${params.site.id}`,
+      {
         id: params.site.id,
         accessLocked: true,
-      })
+      },
+      () =>
+        dbInstance.collection('siteRegistry').doc(params.site.id).set({
+          id: params.site.id,
+          accessLocked: true,
+        })
     );
 
     const role: AuthRole = proof.role === 'master' ? 'master' : 'supervisor';
@@ -1535,16 +2158,22 @@ export async function upgradeLegacySiteAccess(params: {
 
     await syncSiteSessionProof(params.site.id, sessionKeyHash, role);
 
-    await withFirestoreRetry(() =>
-      dbInstance
-        .collection('sites')
-        .doc(params.site.id)
-        .collection('security')
-        .doc('meta')
-        .set({
-          activeKeyHash: siteKeyHash,
-          updatedAt: now,
-        })
+    await setDocSmart(
+      `sites/${params.site.id}/security/meta`,
+      {
+        activeKeyHash: siteKeyHash,
+        updatedAt: now,
+      },
+      () =>
+        dbInstance
+          .collection('sites')
+          .doc(params.site.id)
+          .collection('security')
+          .doc('meta')
+          .set({
+            activeKeyHash: siteKeyHash,
+            updatedAt: now,
+          })
     );
 
     return {
@@ -1557,7 +2186,7 @@ export async function upgradeLegacySiteAccess(params: {
   } catch (err: any) {
     return {
       ok: false,
-      error: err?.message || 'Failed to upgrade site security.',
+      error: formatAuthErrorMessage(err, 'Failed to upgrade site security.'),
     };
   }
 }
@@ -1575,13 +2204,12 @@ export async function rotateSiteAccessCode(params: {
   }
 
   try {
-    await waitForFirestorePersistence();
     const metaRef = dbInstance
       .collection('sites')
       .doc(params.siteId)
       .collection('security')
       .doc('meta');
-    const metaSnap = await withFirestoreRetry(() => metaRef.get());
+    const metaSnap = await getDocWithAuthRecovery(metaRef);
     const oldKeyHash = metaSnap.exists
       ? (metaSnap.data()?.activeKeyHash as string | undefined)
       : undefined;
@@ -1589,24 +2217,37 @@ export async function rotateSiteAccessCode(params: {
     const newKeyHash = await hashSiteCode(params.siteId, cleanCode);
     const now = new Date().toISOString();
 
-    await withFirestoreRetry(() =>
-      dbInstance
-        .collection('sites')
-        .doc(params.siteId)
-        .collection('accessKeys')
-        .doc(newKeyHash)
-        .set({
-          active: true,
-          role: 'supervisor',
-          createdAt: now,
-        })
+    await setDocSmart(
+      `sites/${params.siteId}/accessKeys/${newKeyHash}`,
+      {
+        active: true,
+        role: 'supervisor',
+        createdAt: now,
+      },
+      () =>
+        dbInstance
+          .collection('sites')
+          .doc(params.siteId)
+          .collection('accessKeys')
+          .doc(newKeyHash)
+          .set({
+            active: true,
+            role: 'supervisor',
+            createdAt: now,
+          })
     );
 
-    await withFirestoreRetry(() =>
-      metaRef.set({
+    await setDocSmart(
+      `sites/${params.siteId}/security/meta`,
+      {
         activeKeyHash: newKeyHash,
         updatedAt: now,
-      })
+      },
+      () =>
+        metaRef.set({
+          activeKeyHash: newKeyHash,
+          updatedAt: now,
+        })
     );
 
     if (oldKeyHash && oldKeyHash !== newKeyHash) {
@@ -1623,17 +2264,30 @@ export async function rotateSiteAccessCode(params: {
   } catch (err: any) {
     return {
       ok: false,
-      error: err?.message || 'Failed to update Site Access Code.',
+      error: formatAuthErrorMessage(err, 'Failed to update Site Access Code.'),
     };
   }
 }
 
-function formatAuthErrorMessage(err: any): string {
-  const code = err?.code || '';
+function formatAuthErrorMessage(
+  err: any,
+  fallback = 'Unable to connect to Firebase. Please check your internet connection and try again.'
+): string {
+  const code = String(err?.code || '').toLowerCase();
   if (code === 'auth/operation-not-allowed') {
     return 'Enable Anonymous Authentication in Firebase Console (Authentication -> Sign-in method -> Anonymous).';
   }
-  return err?.message || 'Firebase authentication error.';
+  if (isFirestoreInternalAssertionError(err)) {
+    return 'Connection reset automatically. Please try again.';
+  }
+  if (
+    code === 'auth/network-request-failed' ||
+    code === 'timeout' ||
+    code === 'unavailable'
+  ) {
+    return 'Unable to reach Firebase right now. Please check your internet connection and try again.';
+  }
+  return err?.message || fallback;
 }
 
 export interface SiteListeners {

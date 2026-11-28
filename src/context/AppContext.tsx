@@ -18,12 +18,15 @@ import {
   deleteMachineryDocAndSyncLogs,
   deleteMaterialDoc,
   deleteMilestoneDoc,
+  ensureFirestoreOnline,
   getCompanySecurityMeta,
   hashMasterCode,
   hashSiteCode,
   initFirebaseApp,
   isFirebaseReady,
+  isFirestoreInternalAssertionError,
   normalizeAccessCode,
+  recycleFirestoreInstance,
   registerNewSiteWithCode,
   resetCompanyCodesViaOwner,
   rotateSiteAccessCode,
@@ -101,19 +104,17 @@ export interface SecurityStatusState {
 export type LoginAttemptResult =
   | { ok: true }
   | { ok: false; action: 'error'; error: string }
-  | { ok: false; action: 'first_setup'; siteName: string; username: string }
+  | { ok: false; action: 'first_setup'; siteName: string }
   | {
       ok: false;
       action: 'register_new';
       siteId: string;
       siteName: string;
-      username: string;
     }
   | {
       ok: false;
       action: 'upgrade_legacy';
       site: SiteRecord;
-      username: string;
     };
 
 interface AppContextValue {
@@ -152,7 +153,6 @@ interface AppContextValue {
   installPWA: () => Promise<void>;
   loginWithAccessCode: (
     siteName: string,
-    username: string,
     accessCode: string,
     signal?: AbortSignal
   ) => Promise<LoginAttemptResult>;
@@ -163,13 +163,11 @@ interface AppContextValue {
   }) => Promise<string | null>;
   completeNewSiteRegistration: (params: {
     siteName: string;
-    supervisorName: string;
     setupCode: string;
     siteAccessCode: string;
   }) => Promise<string | null>;
   completeLegacySiteUpgrade: (params: {
     site: SiteRecord;
-    username: string;
     setupOrMasterCode: string;
     newSiteAccessCode: string;
   }) => Promise<string | null>;
@@ -339,12 +337,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const refreshSecurityMeta = useCallback(async () => {
+    setSecurityStatus((prev) => ({
+      ...prev,
+      error: null,
+    }));
     if (!isFirebaseReady()) {
       const resInit = await waitForFirebaseSdkReady(8000);
       setIsCloudMode(resInit.initialized);
     }
     if (!isFirebaseReady() || !navigator.onLine) return;
-    const res = await getCompanySecurityMeta();
+    await ensureFirestoreOnline();
+    let res = await getCompanySecurityMeta();
+    if (!res.ok && res.error?.code !== 'auth/operation-not-allowed') {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 600));
+      if (navigator.onLine) {
+        res = await getCompanySecurityMeta();
+      }
+    }
     if (res.ok) {
       saveCachedSecurityMeta(res.configured, res.meta);
       setSecurityStatus({
@@ -355,15 +364,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       });
     } else {
       const errCode = res.error?.code || '';
-      const msg =
-        errCode === 'auth/operation-not-allowed'
-          ? 'Enable Anonymous Authentication in Firebase Console (Authentication -> Sign-in method -> Anonymous).'
-          : res.error?.message || null;
       setSecurityStatus((prev) => ({
-        loaded: true,
+        loaded: prev.loaded,
         configured: prev.configured,
         meta: prev.meta,
-        error: msg,
+        error:
+          errCode === 'auth/operation-not-allowed'
+            ? 'Enable Anonymous Authentication in Firebase Console (Authentication -> Sign-in method -> Anonymous).'
+            : null,
       }));
     }
   }, []);
@@ -447,8 +455,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       if (initialized && navigator.onLine) {
-        const res = await getCompanySecurityMeta();
+        let res = await getCompanySecurityMeta();
         if (cancelled) return;
+        if (!res.ok && res.error?.code !== 'auth/operation-not-allowed') {
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 650));
+          if (cancelled) return;
+          if (navigator.onLine) {
+            res = await getCompanySecurityMeta();
+            if (cancelled) return;
+          }
+        }
         if (res.ok) {
           saveCachedSecurityMeta(res.configured, res.meta);
           setSecurityStatus({
@@ -460,13 +476,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         } else {
           const errCode = res.error?.code || '';
           setSecurityStatus((prev) => ({
-            loaded: true,
+            loaded: prev.loaded,
             configured: prev.configured,
             meta: prev.meta,
             error:
               errCode === 'auth/operation-not-allowed'
                 ? 'Enable Anonymous Authentication in Firebase Console (Authentication -> Sign-in method -> Anonymous).'
-                : res.error?.message || null,
+                : null,
           }));
         }
       }
@@ -477,6 +493,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       cancelled = true;
     };
   }, [showToast]);
+
+  // Silent background retry if initial boot check occurred during a momentary network hiccup
+  const bgMetaRetryCountRef = useRef<number>(0);
+  useEffect(() => {
+    if (
+      !isCloudMode ||
+      !isOnline ||
+      activeSite ||
+      securityStatus.loaded ||
+      securityStatus.error
+    ) {
+      return;
+    }
+    if (bgMetaRetryCountRef.current >= 2) return;
+    const timer = window.setTimeout(() => {
+      bgMetaRetryCountRef.current += 1;
+      void refreshSecurityMeta();
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [
+    isCloudMode,
+    isOnline,
+    activeSite,
+    securityStatus.loaded,
+    securityStatus.error,
+    refreshSecurityMeta,
+  ]);
 
   // Subscribe to site Firestore collections when activeSite & Firebase are ready
   const attachListeners = useCallback(
@@ -498,13 +541,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       setSyncStatus({ text: 'Verifying secure session…', state: 'syncing' });
 
       if (keyHash && navigator.onLine) {
-        const synced = await syncSiteSessionProof(siteId, keyHash, role);
+        await ensureFirestoreOnline();
+        const syncRes = await syncSiteSessionProof(siteId, keyHash, role);
         if (gen !== listenerGenerationRef.current) return;
-        if (!synced) {
+        if (syncRes === 'invalid') {
           forceSecurityLogout(
             'Access Code expired or changed by Owner. Please sign in again.'
           );
           return;
+        }
+        if (syncRes === 'transient') {
+          setSyncStatus({
+            text: 'Slow connection — reconnecting…',
+            state: 'syncing',
+          });
         }
       }
 
@@ -537,6 +587,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             forceSecurityLogout(
               'Site Access Code was changed or session expired. Please sign in again.'
             );
+          } else if (isFirestoreInternalAssertionError(err)) {
+            setSyncStatus({
+              text: 'Reconnecting to Firebase…',
+              state: 'syncing',
+            });
+            void recycleFirestoreInstance().then((ok) => {
+              if (ok && gen === listenerGenerationRef.current) {
+                void attachListeners(siteId, keyHash, role);
+              }
+            });
           } else {
             setSyncStatus({
               text: 'Firebase Reconnecting…',
@@ -576,10 +636,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, [activeSite, isCloudMode, sessionKeyHash, authRole, attachListeners]);
 
-  // Network online/offline listeners
+  // Network online/offline + foreground resume listeners
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
+      void ensureFirestoreOnline();
       void refreshSecurityMeta();
       if (activeSite && isFirebaseReady()) {
         setSyncStatus({ text: 'Reconnecting…', state: 'syncing' });
@@ -595,17 +656,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         });
       }
     };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      void ensureFirestoreOnline();
+      if (!activeSite && securityStatus.error) {
+        void refreshSecurityMeta();
+      }
+    };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [
     activeSite,
     isCloudMode,
     sessionKeyHash,
     authRole,
+    securityStatus.error,
     attachListeners,
     refreshSecurityMeta,
   ]);
@@ -691,7 +763,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const finalizeLoginSession = useCallback(
     (
       site: SiteRecord,
-      username: string,
       role: AuthRole,
       keyHash: string,
       cloudActive: boolean
@@ -712,21 +783,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       setAuthRole(role);
       setSessionKeyHash(keyHash);
       setActiveSite(site);
-      setCurrentUser(username);
+
+      const roleLabel =
+        role === 'master' || role === 'owner'
+          ? 'Owner / Master Access'
+          : 'Site Access';
+      setCurrentUser(roleLabel);
 
       saveStoredSession({
         site,
-        user: username,
+        user: roleLabel,
         role,
         keyHash,
         tab: 'entry',
       });
 
-      const roleLabel =
-        role === 'master' || role === 'owner'
-          ? 'Owner / Master Access'
-          : 'Site Supervisor';
-      showToast(`Welcome ${username}! (${roleLabel}) — ${site.name}`);
+      showToast(`Signed in (${roleLabel}) — ${site.name}`);
     },
     [showToast]
   );
@@ -734,19 +806,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const loginWithAccessCode = useCallback(
     async (
       siteNameRaw: string,
-      usernameRaw: string,
       accessCodeRaw: string,
       signal?: AbortSignal
     ): Promise<LoginAttemptResult> => {
       const siteNameInput = siteNameRaw.trim();
-      const usernameInput = usernameRaw.trim();
       const accessCodeInput = normalizeAccessCode(accessCodeRaw);
 
-      if (!siteNameInput || !usernameInput) {
+      if (!siteNameInput) {
         return {
           ok: false,
           action: 'error',
-          error: 'Please enter both Site Name and Your / Supervisor Name.',
+          error: 'Please enter the Construction Site Name.',
         };
       }
 
@@ -763,9 +833,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       if (isFirebaseReady() && navigator.onLine) {
+        await ensureFirestoreOnline();
         // Check if Company Security Lock has been initialized by the Owner
         let configured = securityStatus.configured;
-        if (!securityStatus.loaded || !configured) {
+        if (!configured) {
           const metaRes = await getCompanySecurityMeta();
           if (!metaRes.ok) {
             const code = metaRes.error?.code || '';
@@ -775,8 +846,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
               error:
                 code === 'auth/operation-not-allowed'
                   ? 'Enable Anonymous Authentication in Firebase Console (Authentication -> Sign-in method -> Anonymous).'
-                  : metaRes.error?.message ||
-                    'Unable to reach Firebase authentication.',
+                  : 'Unable to reach Firebase right now. Please check your internet connection and try again.',
             };
           }
           saveCachedSecurityMeta(metaRes.configured, metaRes.meta);
@@ -794,7 +864,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             ok: false,
             action: 'first_setup',
             siteName: siteNameInput,
-            username: usernameInput,
           };
         }
 
@@ -809,7 +878,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             action: 'register_new',
             siteId: cleanSiteId,
             siteName: siteNameInput,
-            username: usernameInput,
           };
         }
 
@@ -818,7 +886,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             ok: false,
             action: 'upgrade_legacy',
             site: siteStatus.state.site,
-            username: usernameInput,
           };
         }
 
@@ -833,7 +900,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
         const authRes = await authenticateLockedSite({
           siteId: cleanSiteId,
-          username: usernameInput,
           accessCode: accessCodeInput,
         });
         if (signal?.aborted) {
@@ -856,7 +922,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
         finalizeLoginSession(
           authRes.site,
-          usernameInput,
           authRes.role,
           authRes.keyHash,
           true
@@ -918,7 +983,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         setSyncStatus({ text: 'Offline Device Mode', state: 'local' });
         finalizeLoginSession(
           foundSite,
-          usernameInput,
           'master',
           savedMasterHash,
           false
@@ -927,23 +991,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       if (savedSiteHash && candidateSiteHash === savedSiteHash) {
-        if (
-          foundSite.supervisor &&
-          normalizeLoginText(foundSite.supervisor) !==
-            normalizeLoginText(usernameInput)
-        ) {
-          return {
-            ok: false,
-            action: 'error',
-            error:
-              'Access Denied! Incorrect Supervisor Name for this saved site.',
-          };
-        }
-
         setSyncStatus({ text: 'Offline Device Mode', state: 'local' });
         finalizeLoginSession(
           foundSite,
-          usernameInput,
           'supervisor',
           savedSiteHash,
           false
@@ -994,7 +1044,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const completeNewSiteRegistration = useCallback(
     async (params: {
       siteName: string;
-      supervisorName: string;
       setupCode: string;
       siteAccessCode: string;
     }): Promise<string | null> => {
@@ -1002,7 +1051,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       const res = await registerNewSiteWithCode({
         siteId,
         siteName: params.siteName.trim(),
-        supervisorName: params.supervisorName.trim(),
+        supervisorName: '',
         setupCode: params.setupCode,
         siteAccessCode: params.siteAccessCode,
       });
@@ -1017,13 +1066,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         res.site.supervisor
       );
 
-      finalizeLoginSession(
-        res.site,
-        params.supervisorName.trim(),
-        res.role,
-        res.keyHash,
-        true
-      );
+      finalizeLoginSession(res.site, res.role, res.keyHash, true);
       return null;
     },
     [finalizeLoginSession]
@@ -1032,7 +1075,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const completeLegacySiteUpgrade = useCallback(
     async (params: {
       site: SiteRecord;
-      username: string;
       setupOrMasterCode: string;
       newSiteAccessCode: string;
     }): Promise<string | null> => {
@@ -1048,13 +1090,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         res.site.supervisor
       );
 
-      finalizeLoginSession(
-        res.site,
-        params.username.trim(),
-        res.role,
-        res.keyHash,
-        true
-      );
+      finalizeLoginSession(res.site, res.role, res.keyHash, true);
       return null;
     },
     [finalizeLoginSession]
@@ -1305,7 +1341,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       clearDailyDraft(siteId);
       setEditingLogId(null);
 
-      if (isCloudMode && isFirebaseReady()) {
+      if (isCloudMode && isFirebaseReady() && navigator.onLine !== false) {
         setFormSaving('daily-log-form', true);
         setSyncStatus({ text: 'Saving to Firebase…', state: 'syncing' });
         saveLogDoc(siteId, docId, payload, isNewLog)
@@ -1317,11 +1353,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           })
           .catch((err: any) => {
             console.error('Firestore save/update FAILED:', err);
-            setSyncStatus({ text: 'Firebase Save Failed', state: 'error' });
+            setSyncStatus({ text: 'Local Copy Saved', state: 'syncing' });
             showToast(
-              `Firebase update failed: ${
-                err?.code || err?.message || 'Error'
-              }. Local copy kept.`
+              `Daily Log for ${payload.date} saved locally. Cloud sync will retry automatically.`
             );
           })
           .finally(() => {

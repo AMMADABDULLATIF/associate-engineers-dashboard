@@ -346,14 +346,16 @@ export const LogArchiveTab: React.FC = () => {
                     </div>
 
                     <div className="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-slate-800/80 text-xs mt-auto">
-                      <span className="text-slate-500">
-                        Prepared by:{' '}
-                        <strong className="text-slate-300">
-                          {log.supervisor || ''}
-                        </strong>
-                      </span>
+                      {log.supervisor && log.supervisor.trim() ? (
+                        <span className="text-slate-500">
+                          Supervisor:{' '}
+                          <strong className="text-slate-300">
+                            {log.supervisor.trim()}
+                          </strong>
+                        </span>
+                      ) : null}
 
-                      <div className="hist-actions flex flex-wrap gap-2">
+                      <div className="hist-actions flex flex-wrap gap-2 ml-auto">
                         <button
                           type="button"
                           onClick={() => startEditLog(log.id)}

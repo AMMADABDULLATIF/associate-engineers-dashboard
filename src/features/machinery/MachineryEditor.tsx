@@ -32,7 +32,7 @@ export const MachineryEditor: React.FC<MachineryEditorProps> = ({
   entry,
   onClose,
 }) => {
-  const { currentUser, saveMachineryEntry, setPageHeaderOverride } = useApp();
+  const { saveMachineryEntry, setPageHeaderOverride } = useApp();
   const isEditing = Boolean(entry);
 
   const [date, setDate] = useState<string>(
@@ -74,7 +74,7 @@ export const MachineryEditor: React.FC<MachineryEditorProps> = ({
         hours: parseFloat(hours) || 0,
         fuel: parseFloat(fuel) || 0,
         remarks: remarks.trim(),
-        supervisor: currentUser || 'Supervisor',
+        supervisor: entry?.supervisor || '',
         updatedAt: new Date().toISOString(),
       },
       oldDate

@@ -410,13 +410,15 @@ export const LogReportView: React.FC<LogReportViewProps> = ({
         </div>
 
         <div className="ae-editor-footer no-print">
-          <p>
-            <i className="fa-solid fa-user-check ae-icon-polished" />
-            <span id="modal-log-author">
-              Prepared by Supervisor: {log.supervisor || ''}
-            </span>
-          </p>
-          <div className="ae-editor-actions">
+          {log.supervisor && log.supervisor.trim() ? (
+            <p>
+              <i className="fa-solid fa-user-check ae-icon-polished" />
+              <span id="modal-log-author">
+                Supervisor: {log.supervisor.trim()}
+              </span>
+            </p>
+          ) : null}
+          <div className="ae-editor-actions ml-auto">
             <button type="button" onClick={onClose} className="ae-editor-cancel">
               Close
             </button>

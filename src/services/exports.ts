@@ -24,7 +24,7 @@ export function exportSiteLogsExcel(
   const exportData = logs.map((l) => ({
     Date: l.date,
     'Site Name': site.name,
-    Supervisor: l.supervisor,
+    Supervisor: l.supervisor || '',
     Weather: l.weather,
     'Total Labour': l.totalLabor,
     'Site Store Materials': materials
@@ -118,36 +118,61 @@ export function downloadLogPDF(
 
     y += 25;
 
-    doc.setFillColor(244, 247, 252);
-    doc.setDrawColor(210, 221, 238);
-    doc.roundedRect(margin, y, contentWidth, 14.5, 2, 2, 'FD');
+    const supervisorName = String(log.supervisor || '').trim();
 
-    doc.setFontSize(8.5);
-    doc.setTextColor(100, 116, 139);
-    doc.setFont('helvetica', 'bold');
-    doc.text('SITE:', margin + 4, y + 5.5);
-    doc.text('SUPERVISOR:', margin + 4, y + 11.2);
-    doc.text('WEATHER:', margin + 102, y + 5.5);
-    doc.text('TOTAL LABOUR:', margin + 102, y + 11.2);
+    if (supervisorName) {
+      doc.setFillColor(244, 247, 252);
+      doc.setDrawColor(210, 221, 238);
+      doc.roundedRect(margin, y, contentWidth, 14.5, 2, 2, 'FD');
 
-    doc.setTextColor(15, 23, 42);
-    doc.setFont('helvetica', 'bold');
-    doc.text(
-      String(site ? site.name : '--').substring(0, 38),
-      margin + 28,
-      y + 5.5
-    );
-    doc.setFont('helvetica', 'normal');
-    doc.text(
-      String(log.supervisor || '--').substring(0, 38),
-      margin + 28,
-      y + 11.2
-    );
-    doc.text(String(log.weather || 'Normal'), margin + 132, y + 5.5);
-    doc.setFont('helvetica', 'bold');
-    doc.text(`${log.totalLabor || 0} Workers`, margin + 132, y + 11.2);
+      doc.setFontSize(8.5);
+      doc.setTextColor(100, 116, 139);
+      doc.setFont('helvetica', 'bold');
+      doc.text('SITE:', margin + 4, y + 5.5);
+      doc.text('SUPERVISOR:', margin + 4, y + 11.2);
+      doc.text('WEATHER:', margin + 102, y + 5.5);
+      doc.text('TOTAL LABOUR:', margin + 102, y + 11.2);
 
-    y += 19;
+      doc.setTextColor(15, 23, 42);
+      doc.setFont('helvetica', 'bold');
+      doc.text(
+        String(site ? site.name : '--').substring(0, 38),
+        margin + 28,
+        y + 5.5
+      );
+      doc.setFont('helvetica', 'normal');
+      doc.text(supervisorName.substring(0, 38), margin + 28, y + 11.2);
+      doc.text(String(log.weather || 'Normal'), margin + 132, y + 5.5);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`${log.totalLabor || 0} Workers`, margin + 132, y + 11.2);
+
+      y += 19;
+    } else {
+      doc.setFillColor(244, 247, 252);
+      doc.setDrawColor(210, 221, 238);
+      doc.roundedRect(margin, y, contentWidth, 9.5, 2, 2, 'FD');
+
+      doc.setFontSize(8.2);
+      doc.setTextColor(100, 116, 139);
+      doc.setFont('helvetica', 'bold');
+      doc.text('SITE:', margin + 4, y + 6.1);
+      doc.text('WEATHER:', margin + 84, y + 6.1);
+      doc.text('TOTAL LABOUR:', margin + 136, y + 6.1);
+
+      doc.setTextColor(15, 23, 42);
+      doc.setFont('helvetica', 'bold');
+      doc.text(
+        String(site ? site.name : '--').substring(0, 32),
+        margin + 15,
+        y + 6.1
+      );
+      doc.setFont('helvetica', 'normal');
+      doc.text(String(log.weather || 'Normal').substring(0, 20), margin + 103, y + 6.1);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`${log.totalLabor || 0} Workers`, margin + 164, y + 6.1);
+
+      y += 14;
+    }
 
     const checkBreak = (needed: number) => {
       if (y + needed > bottomLimit) {

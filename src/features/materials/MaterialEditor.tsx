@@ -27,7 +27,6 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
   const {
     materials,
     activeSite,
-    currentUser,
     saveMaterialEntry,
     setFormDirty,
     showToast,
@@ -188,7 +187,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
       note: note.trim(),
       siteId: activeSite?.id,
       siteName: activeSite?.name,
-      supervisor: currentUser || entry?.supervisor || undefined,
+      supervisor: entry?.supervisor || undefined,
       updatedAt: new Date().toISOString(),
     };
 

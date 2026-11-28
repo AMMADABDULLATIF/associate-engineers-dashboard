@@ -9,7 +9,6 @@ export const Header: React.FC = React.memo(() => {
     canInstallPWA,
     installPWA,
     activeSite,
-    currentUser,
     authRole,
     isCloudMode,
     resetCurrentSiteCode,
@@ -169,7 +168,7 @@ export const Header: React.FC = React.memo(() => {
               <span>Install App</span>
             </button>
 
-            {activeSite && currentUser && (
+            {activeSite && (
               <div
                 id="header-user-section"
                 className="flex items-center gap-2 sm:gap-2.5"
@@ -178,22 +177,10 @@ export const Header: React.FC = React.memo(() => {
                   <span className="text-slate-400 hidden sm:inline">Site:</span>
                   <strong
                     id="active-site-display"
-                    className="text-amber-400 font-semibold max-w-[110px] sm:max-w-none truncate"
+                    className="text-amber-400 font-semibold max-w-[140px] sm:max-w-none truncate"
                   >
                     {activeSite.name}
                   </strong>
-                  <span className="text-slate-600 hidden sm:inline">|</span>
-                  <span className="text-slate-400 hidden sm:inline">
-                    {authRole === 'master' || authRole === 'owner'
-                      ? 'Master:'
-                      : 'Supervisor:'}
-                  </span>
-                  <span
-                    id="active-user-display"
-                    className="text-slate-200 font-medium hidden sm:inline"
-                  >
-                    {currentUser}
-                  </span>
                 </div>
 
                 {canManageSiteCode && (
@@ -245,8 +232,7 @@ export const Header: React.FC = React.memo(() => {
                   Reset Site Access Code
                 </h3>
                 <p className="text-xs text-slate-400 mt-1">
-                  Site: <strong className="text-amber-300">{activeSite.name}</strong>{' '}
-                  {activeSite.supervisor ? `• Supervisor: ${activeSite.supervisor}` : ''}
+                  Site: <strong className="text-amber-300">{activeSite.name}</strong>
                 </p>
               </div>
               <button

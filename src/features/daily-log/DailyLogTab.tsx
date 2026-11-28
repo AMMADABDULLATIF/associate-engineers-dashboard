@@ -18,7 +18,6 @@ import type {
 export const DailyLogTab: React.FC = () => {
   const {
     activeSite,
-    currentUser,
     logs,
     machinery,
     editingLogId,
@@ -33,6 +32,7 @@ export const DailyLogTab: React.FC = () => {
 
   const [date, setDate] = useState<string>(() => getLocalTodayDate());
   const [weather, setWeather] = useState<string>('Sunny / Clear');
+  const [supervisorName, setSupervisorName] = useState<string>('');
   const [trades, setTrades] = useState<LaborTradeDefinition[]>(() => [
     ...DEFAULT_TRADES,
   ]);
@@ -69,6 +69,7 @@ export const DailyLogTab: React.FC = () => {
     setEditingLogId(null);
     setDate(getLocalTodayDate());
     setWeather('Sunny / Clear');
+    setSupervisorName('');
     setTrades([...DEFAULT_TRADES]);
     setLaborValues({});
     setNewTradeInput('');
@@ -92,6 +93,7 @@ export const DailyLogTab: React.FC = () => {
       if (draft.editingLogId) setEditingLogId(draft.editingLogId);
       setDate(draft.date || getLocalTodayDate());
       setWeather(draft.weather || 'Sunny / Clear');
+      setSupervisorName(draft.supervisor || '');
       if (
         Array.isArray(draft.currentLaborTrades) &&
         draft.currentLaborTrades.length > 0
@@ -122,6 +124,7 @@ export const DailyLogTab: React.FC = () => {
 
     setDate(log.date || getLocalTodayDate());
     setWeather(log.weather || 'Sunny / Clear');
+    setSupervisorName(log.supervisor || '');
 
     const nextTrades = [...DEFAULT_TRADES];
     const nextValues: Record<string, { count: number | string; shift: string }> =
@@ -187,6 +190,7 @@ export const DailyLogTab: React.FC = () => {
 
     const hasContent =
       Boolean(editingLogId) ||
+      Boolean(supervisorName.trim()) ||
       totalLabor > 0 ||
       images.length > 0 ||
       completedTasks.some((c) => c.task.trim()) ||
@@ -199,7 +203,7 @@ export const DailyLogTab: React.FC = () => {
       editingLogId: editingLogId || null,
       date,
       weather,
-      supervisor: currentUser || '',
+      supervisor: supervisorName,
       currentLaborTrades: trades,
       laborCounts,
       totalLabor,
@@ -218,7 +222,6 @@ export const DailyLogTab: React.FC = () => {
   }, [
     activeSite,
     completedTasks,
-    currentUser,
     date,
     delays,
     editingLogId,
@@ -226,6 +229,7 @@ export const DailyLogTab: React.FC = () => {
     laborValues,
     pendingTasks,
     setFormDirty,
+    supervisorName,
     totalLabor,
     trades,
     weather,
@@ -257,11 +261,17 @@ export const DailyLogTab: React.FC = () => {
       if (document.visibilityState === 'hidden') {
         flushDraftSave();
       } else if (document.visibilityState === 'visible') {
-        if (totalLabor === 0 && images.length === 0) {
+        if (totalLabor === 0 && images.length === 0 && !supervisorName.trim()) {
           const draft = getDailyDraft(activeSite.id);
-          if (draft && (draft.totalLabor > 0 || draft.images?.length > 0)) {
+          if (
+            draft &&
+            (draft.totalLabor > 0 ||
+              draft.images?.length > 0 ||
+              Boolean(draft.supervisor?.trim()))
+          ) {
             setDate(draft.date || getLocalTodayDate());
             setWeather(draft.weather || 'Sunny / Clear');
+            setSupervisorName(draft.supervisor || '');
             if (draft.currentLaborTrades?.length) {
               setTrades(draft.currentLaborTrades);
             }
@@ -273,7 +283,7 @@ export const DailyLogTab: React.FC = () => {
     };
     document.addEventListener('visibilitychange', onVisChange);
     return () => document.removeEventListener('visibilitychange', onVisChange);
-  }, [activeSite, flushDraftSave, images.length, totalLabor]);
+  }, [activeSite, flushDraftSave, images.length, supervisorName, totalLabor]);
 
   const handleAddCustomTrade = () => {
     const val = newTradeInput.trim();
@@ -393,7 +403,7 @@ export const DailyLogTab: React.FC = () => {
       {
         date,
         weather,
-        supervisor: currentUser || '',
+        supervisor: supervisorName.trim(),
         totalLabor,
         laborBreakdown,
         completedTasks: cleanCompleted,
@@ -478,14 +488,15 @@ export const DailyLogTab: React.FC = () => {
                 className="block text-xs font-medium text-slate-300 mb-1 flex items-center gap-1"
               >
                 <i className="fa-solid fa-user-check text-amber-400 ae-icon-polished" />
-                Log Prepared By
+                Supervisor Name
               </label>
               <input
                 type="text"
                 id="log-supervisor"
-                readOnly
-                value={currentUser || ''}
-                className="w-full bg-slate-800/60 border border-slate-700/60 rounded-xl px-3.5 py-2.5 text-slate-400 text-sm cursor-not-allowed"
+                value={supervisorName}
+                onChange={(e) => setSupervisorName(e.target.value)}
+                placeholder="e.g. Engr. Ali Khan (Optional)"
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-100 text-sm focus:outline-none focus:border-amber-500"
               />
             </div>
           </div>

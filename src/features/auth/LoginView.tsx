@@ -37,13 +37,11 @@ export const LoginView: React.FC = () => {
 
   const [mode, setMode] = useState<AuthViewMode>('login');
   const [siteName, setSiteName] = useState('');
-  const [username, setUsername] = useState('');
   const [accessCode, setAccessCode] = useState('');
   const [showMainCode, setShowMainCode] = useState(false);
 
   // Separate state for Register New Site so it never bleeds from main login
   const [regSiteName, setRegSiteName] = useState('');
-  const [regSupervisorName, setRegSupervisorName] = useState('');
 
   // First-time Owner setup state
   const [ownerEmail, setOwnerEmail] = useState('ammadrj18@gmail.com');
@@ -137,7 +135,6 @@ export const LoginView: React.FC = () => {
     cancelOwnerRecovery();
     resetMessages();
     setRegSiteName('');
-    setRegSupervisorName('');
     setSetupCodeInput('');
     setNewSiteCodeInput('');
     setMode('register_new');
@@ -168,7 +165,6 @@ export const LoginView: React.FC = () => {
     try {
       const result = await loginWithAccessCode(
         siteName,
-        username,
         accessCode,
         controller.signal
       );
@@ -185,7 +181,6 @@ export const LoginView: React.FC = () => {
         );
       } else if (result.action === 'register_new') {
         setRegSiteName(result.siteName);
-        setRegSupervisorName(result.username);
         setSetupCodeInput('');
         setNewSiteCodeInput(accessCode.trim());
         setMode('register_new');
@@ -229,7 +224,7 @@ export const LoginView: React.FC = () => {
         setSetupCodeInput('');
         setMode('login');
         setInfoMsg(
-          'Security Lock active! Now enter your Site Name, Name, and Access Code to continue.'
+          'Security Lock active! Now enter your Site Name and Access Code to continue.'
         );
       }
     } finally {
@@ -242,8 +237,8 @@ export const LoginView: React.FC = () => {
   const handleRegisterNewSite = async (e: React.FormEvent) => {
     e.preventDefault();
     resetMessages();
-    if (!regSiteName.trim() || !regSupervisorName.trim()) {
-      setErrorMsg('Please enter both New Site Name and Assigned Supervisor Name.');
+    if (!regSiteName.trim()) {
+      setErrorMsg('Please enter the New Construction Site Name.');
       return;
     }
     const reqId = ++activeRequestIdRef.current;
@@ -251,7 +246,6 @@ export const LoginView: React.FC = () => {
     try {
       const err = await completeNewSiteRegistration({
         siteName: regSiteName,
-        supervisorName: regSupervisorName,
         setupCode: setupCodeInput,
         siteAccessCode: newSiteCodeInput,
       });
@@ -275,7 +269,6 @@ export const LoginView: React.FC = () => {
     try {
       const err = await completeLegacySiteUpgrade({
         site: pendingLegacySite,
-        username,
         setupOrMasterCode: setupCodeInput,
         newSiteAccessCode: newSiteCodeInput,
       });
@@ -359,7 +352,6 @@ export const LoginView: React.FC = () => {
     setMasterCodeInput('');
     setNewSiteCodeInput('');
     setRegSiteName('');
-    setRegSupervisorName('');
     setMode('login');
   };
 
@@ -396,7 +388,7 @@ export const LoginView: React.FC = () => {
       ? 'One-time lock for your existing site — past records stay safe'
       : mode === 'owner_recovery'
       ? 'Verify with registered Owner Google Account to reset master codes'
-      : 'Enter site name, your name & Site or Master Access Code';
+      : 'Enter site name & Site or Master Access Code';
 
   return (
     <section
@@ -503,29 +495,6 @@ export const LoginView: React.FC = () => {
                 <option key={site.id} value={site.name} />
               ))}
             </datalist>
-          </div>
-
-          <div>
-            <label
-              htmlFor="login-username"
-              className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
-            >
-              <i className="fa-solid fa-user-gear text-amber-400 ae-icon-polished" />
-              Supervisor / Your Name
-            </label>
-            <input
-              type="text"
-              id="login-username"
-              name="supervisor_login_field"
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-              required
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="e.g. Engr. Ali Khan"
-              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm"
-            />
           </div>
 
           <div>
@@ -747,28 +716,6 @@ export const LoginView: React.FC = () => {
 
           <div>
             <label
-              htmlFor="reg-supervisor-name"
-              className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
-            >
-              <i className="fa-solid fa-user-gear text-amber-400 ae-icon-polished" />
-              Assigned Supervisor Name
-            </label>
-            <input
-              type="text"
-              id="reg-supervisor-name"
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-              required
-              value={regSupervisorName}
-              onChange={(e) => setRegSupervisorName(e.target.value)}
-              placeholder="e.g. Engr. Bilal Ahmed"
-              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm"
-            />
-          </div>
-
-          <div>
-            <label
               htmlFor="reg-setup-code"
               className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
             >
@@ -831,7 +778,7 @@ export const LoginView: React.FC = () => {
               minLength={4}
               value={newSiteCodeInput}
               onChange={(e) => setNewSiteCodeInput(e.target.value)}
-              placeholder="Supervisor will use this code daily"
+              placeholder="Used to sign in to this site daily"
               className={`w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm${
                 showSubCodes ? '' : ' ae-masked-code'
               }`}
@@ -942,7 +889,7 @@ export const LoginView: React.FC = () => {
               minLength={4}
               value={newSiteCodeInput}
               onChange={(e) => setNewSiteCodeInput(e.target.value)}
-              placeholder="Choose Site Access Code for Supervisor"
+              placeholder="Choose Site Access Code for this site"
               className={`w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm${
                 showSubCodes ? '' : ' ae-masked-code'
               }`}
