@@ -1616,23 +1616,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           : 'Saved locally (offline). Will sync to cloud when online.'
       );
 
-      if (isCloudMode && isFirebaseReady()) {
+      if (isCloudMode && isFirebaseReady() && online) {
         setFormSaving('material-form', true);
-        if (online) {
-          setSyncStatus({
-            text: 'Saving Material to Firebase…',
-            state: 'syncing',
-          });
-        }
+        setSyncStatus({
+          text: 'Saving Material to Firebase…',
+          state: 'syncing',
+        });
         saveMaterialDoc(siteId, docId, payload)
           .then(() => {
-            if (online) {
-              setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
-            }
+            setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
           })
           .catch((err) => {
             console.error('Error saving material to Firestore:', err);
-            setSyncStatus({ text: 'Local Copy Saved', state: 'error' });
+            setSyncStatus({ text: 'Local Copy Saved', state: 'syncing' });
+            showToast(
+              'Material saved locally. Cloud sync will retry automatically.'
+            );
           })
           .finally(() => {
             setFormSaving('material-form', false);

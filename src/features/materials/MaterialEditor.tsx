@@ -185,9 +185,9 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
       minAlertLimit: Math.round(minAlertNum * 100) / 100,
       supplier: supplier.trim(),
       note: note.trim(),
-      siteId: activeSite?.id,
-      siteName: activeSite?.name,
-      supervisor: entry?.supervisor || undefined,
+      ...(activeSite?.id ? { siteId: activeSite.id } : {}),
+      ...(activeSite?.name ? { siteName: activeSite.name } : {}),
+      ...(entry?.supervisor ? { supervisor: entry.supervisor } : {}),
       updatedAt: new Date().toISOString(),
     };
 

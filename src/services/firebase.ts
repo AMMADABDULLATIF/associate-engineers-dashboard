@@ -600,8 +600,10 @@ export function initFirebaseApp(): { initialized: boolean; db: any } {
       try {
         if (typeof dbInstance.settings === 'function') {
           // Force long-polling to eliminate 10s+ WebChannel auto-detect stalls in iframes/mobile proxies
+          // and ignoreUndefinedProperties so optional undefined fields never reject a document save
           dbInstance.settings({
             experimentalForceLongPolling: true,
+            ignoreUndefinedProperties: true,
             merge: true,
           });
         }
@@ -2419,6 +2421,29 @@ export function subscribeToSiteCollections(
   };
 }
 
+function stripUndefinedDeep<T>(value: T): T {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    // Preserve Firestore FieldValue / Date / special SDK sentinel instances untouched
+    return value;
+  }
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(value as Record<string, any>)) {
+    if (v !== undefined) {
+      out[k] = stripUndefinedDeep(v);
+    }
+  }
+  return out as T;
+}
+
 export async function saveLogDoc(
   siteId: string,
   docId: string,
@@ -2426,7 +2451,9 @@ export async function saveLogDoc(
   isNewLog: boolean
 ): Promise<void> {
   if (!isFirebaseReady()) return;
-  const cloudPayload: Record<string, unknown> = { ...payload };
+  const cloudPayload = stripUndefinedDeep<Record<string, unknown>>({
+    ...payload,
+  });
   if (isNewLog && window.firebase?.firestore?.FieldValue) {
     cloudPayload.createdAt =
       window.firebase.firestore.FieldValue.serverTimestamp();
@@ -2457,12 +2484,14 @@ export async function saveMachineryDocAndSyncLogs(
 ): Promise<void> {
   if (!isFirebaseReady()) return;
 
+  const cleanPayload = stripUndefinedDeep({ ...payload });
+
   await dbInstance
     .collection('sites')
     .doc(siteId)
     .collection('machinery')
     .doc(docId)
-    .set(payload, { merge: true });
+    .set(cleanPayload, { merge: true });
 
   if (oldDate && oldDate !== payload.date) {
     const oldLogRef = dbInstance
@@ -2543,7 +2572,7 @@ export async function saveMilestoneDoc(
     .doc(siteId)
     .collection('milestones')
     .doc(docId)
-    .set(payload, { merge: true });
+    .set(stripUndefinedDeep({ ...payload }), { merge: true });
 }
 
 export async function deleteMilestoneDoc(
@@ -2570,7 +2599,7 @@ export async function saveMaterialDoc(
     .doc(siteId)
     .collection('materials')
     .doc(docId)
-    .set(payload, { merge: true });
+    .set(stripUndefinedDeep({ ...payload }), { merge: true });
 }
 
 export async function deleteMaterialDoc(

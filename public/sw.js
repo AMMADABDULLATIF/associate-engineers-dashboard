@@ -1,5 +1,5 @@
 /* ASSOCIATE ENGINEERS PWA Service Worker — Offline Shell & Static Asset Cache (Never Caches Firebase/Google Auth APIs) */
-const CACHE_NAME = 'associate-engineers-v54';
+const CACHE_NAME = 'associate-engineers-v55';
 
 const PRECACHE_ASSETS = [
   '/',
