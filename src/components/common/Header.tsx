@@ -118,7 +118,7 @@ export const Header: React.FC = React.memo(() => {
                 ASSOCIATE ENGINEERS
               </h1>
               <p className="text-[10px] sm:text-xs text-amber-500 font-medium tracking-wide uppercase">
-                Daily Site Log Dashboard
+                Project Execution &amp; Control Hub
               </p>
             </div>
           </div>

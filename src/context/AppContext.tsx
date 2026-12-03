@@ -44,20 +44,28 @@ import {
   waitForFirestorePersistence,
 } from '../services/firebase';
 import {
+  applyPendingToCollection,
   clearDailyDraft,
   clearOfflineAuthVault,
   clearStoredSession,
+  enqueuePendingSync,
   getCachedSecurityMeta,
   getOfflineAuthVault,
+  getPendingSyncForSite,
   getSiteLogs,
+  getSiteLogsOffline,
   getSiteMachinery,
+  getSiteMachineryOffline,
   getSiteMaterials,
+  getSiteMaterialsOffline,
   getSiteMilestones,
+  getSiteMilestonesOffline,
   getSitesList,
   getStoredSession,
   getStoredTheme,
   makeSiteId,
   normalizeLoginText,
+  removePendingSync,
   saveCachedSecurityMeta,
   saveOfflineMasterHash,
   saveOfflineSiteAuth,
@@ -298,9 +306,178 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const listenerGenerationRef = useRef<number>(0);
+  const siteLoadGenRef = useRef<number>(0);
+  const hasLiveServerDataRef = useRef<Record<string, boolean>>({});
+  const flushInFlightRef = useRef<Record<string, Promise<void> | null>>({});
+  const logsRef = useRef<DailyLogRecord[]>([]);
+  const machineryRef = useRef<MachineryRecord[]>([]);
+  const milestonesRef = useRef<MilestoneRecord[]>([]);
+  const materialsRef = useRef<MaterialEntry[]>([]);
   const dirtyFormsRef = useRef<Set<string>>(new Set());
   const savingFormsRef = useRef<Set<string>>(new Set());
   const imageReadsInFlightRef = useRef<number>(0);
+
+  useEffect(() => {
+    logsRef.current = logs;
+  }, [logs]);
+  useEffect(() => {
+    machineryRef.current = machinery;
+  }, [machinery]);
+  useEffect(() => {
+    milestonesRef.current = milestones;
+  }, [milestones]);
+  useEffect(() => {
+    materialsRef.current = materials;
+  }, [materials]);
+
+  const hydrateSiteFromOfflineStores = useCallback(
+    async (siteId: string, loadGen: number) => {
+      try {
+        const [idbLogs, idbMach, idbMile, idbMat, pending] = await Promise.all([
+          getSiteLogsOffline(siteId),
+          getSiteMachineryOffline(siteId),
+          getSiteMilestonesOffline(siteId),
+          getSiteMaterialsOffline(siteId),
+          getPendingSyncForSite(siteId),
+        ]);
+        if (siteLoadGenRef.current !== loadGen) return;
+
+        const applyWithFallback = <T extends { id: string }>(
+          collection: 'logs' | 'machinery' | 'milestones' | 'materials',
+          current: T[],
+          idbList: T[]
+        ): T[] => {
+          const base = hasLiveServerDataRef.current[siteId]
+            ? current
+            : idbList.length >= current.length
+              ? idbList
+              : current;
+          return applyPendingToCollection(collection, base, pending);
+        };
+
+        const nextLogs = applyWithFallback('logs', logsRef.current, idbLogs);
+        const nextMach = applyWithFallback(
+          'machinery',
+          machineryRef.current,
+          idbMach
+        );
+        const nextMile = applyWithFallback(
+          'milestones',
+          milestonesRef.current,
+          idbMile
+        );
+        const nextMat = applyWithFallback(
+          'materials',
+          materialsRef.current,
+          idbMat
+        );
+
+        logsRef.current = nextLogs;
+        machineryRef.current = nextMach;
+        milestonesRef.current = nextMile;
+        materialsRef.current = nextMat;
+
+        setLogs(nextLogs);
+        setMachinery(nextMach);
+        setMilestones(nextMile);
+        setMaterials(nextMat);
+      } catch (err) {
+        console.warn('Offline IndexedDB hydration warning:', err);
+      }
+    },
+    []
+  );
+
+  const flushPendingSyncQueue = useCallback(async (siteId: string) => {
+    if (!siteId) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (!isFirebaseReady()) return;
+
+    if (flushInFlightRef.current[siteId]) {
+      return flushInFlightRef.current[siteId]!;
+    }
+
+    const task = (async () => {
+      const items = await getPendingSyncForSite(siteId);
+      if (!items.length) return;
+
+      setSyncStatus({
+        text: `Syncing ${items.length} offline change${items.length > 1 ? 's' : ''}…`,
+        state: 'syncing',
+      });
+      await ensureFirestoreOnline();
+
+      for (const item of items) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) break;
+        if (!isFirebaseReady()) break;
+        try {
+          if (item.collection === 'materials') {
+            if (item.action === 'delete') {
+              await deleteMaterialDoc(siteId, item.docId);
+            } else if (item.payload) {
+              await saveMaterialDoc(siteId, item.docId, item.payload);
+            }
+          } else if (item.collection === 'logs') {
+            if (item.action === 'delete') {
+              await deleteLogDoc(siteId, item.docId);
+            } else if (item.payload) {
+              await saveLogDoc(
+                siteId,
+                item.docId,
+                item.payload,
+                Boolean(item.isNewLog)
+              );
+            }
+          } else if (item.collection === 'machinery') {
+            if (item.action === 'delete') {
+              await deleteMachineryDocAndSyncLogs(
+                siteId,
+                item.docId,
+                item.targetDate ?? null
+              );
+            } else if (item.payload) {
+              await saveMachineryDocAndSyncLogs(
+                siteId,
+                item.docId,
+                item.payload,
+                item.oldDate ?? null
+              );
+            }
+          } else if (item.collection === 'milestones') {
+            if (item.action === 'delete') {
+              await deleteMilestoneDoc(siteId, item.docId);
+            } else if (item.payload) {
+              await saveMilestoneDoc(siteId, item.docId, item.payload);
+            }
+          }
+          await removePendingSync(
+            siteId,
+            item.collection,
+            item.docId,
+            item.queuedAt
+          );
+        } catch (err) {
+          console.warn(
+            'Pending offline sync item failed (will retry):',
+            item.key,
+            err
+          );
+        }
+      }
+
+      const remaining = await getPendingSyncForSite(siteId);
+      if (remaining.length === 0) {
+        setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+      } else {
+        setSyncStatus({ text: 'Local Copy Saved', state: 'syncing' });
+      }
+    })().finally(() => {
+      flushInFlightRef.current[siteId] = null;
+    });
+
+    flushInFlightRef.current[siteId] = task;
+    return task;
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -379,6 +556,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const forceSecurityLogout = useCallback(
     (reason: string) => {
       listenerGenerationRef.current += 1;
+      siteLoadGenRef.current += 1;
+      hasLiveServerDataRef.current = {};
       if (unsubscribeRef.current) {
         unsubscribeRef.current();
         unsubscribeRef.current = null;
@@ -392,6 +571,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       setViewingLogId(null);
       setPageHeaderOverride(null);
       setActiveTab('entry');
+      logsRef.current = [];
+      machineryRef.current = [];
+      milestonesRef.current = [];
+      materialsRef.current = [];
       setLogs([]);
       setMachinery([]);
       setMilestones([]);
@@ -429,14 +612,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             'Security lock enabled! Please enter your Site Access Code once to verify.'
           );
         } else {
+          const loadGen = ++siteLoadGenRef.current;
+          hasLiveServerDataRef.current[session.site.id] = false;
           setActiveSite(session.site);
           setCurrentUser(session.user);
           setAuthRole(session.role || 'local');
           setSessionKeyHash(session.keyHash || '');
-          setLogs(getSiteLogs(session.site.id));
-          setMachinery(getSiteMachinery(session.site.id));
-          setMilestones(getSiteMilestones(session.site.id));
-          setMaterials(getSiteMaterials(session.site.id));
+
+          const initialLogs = getSiteLogs(session.site.id);
+          const initialMach = getSiteMachinery(session.site.id);
+          const initialMile = getSiteMilestones(session.site.id);
+          const initialMat = getSiteMaterials(session.site.id);
+          logsRef.current = initialLogs;
+          machineryRef.current = initialMach;
+          milestonesRef.current = initialMile;
+          materialsRef.current = initialMat;
+
+          setLogs(initialLogs);
+          setMachinery(initialMach);
+          setMilestones(initialMile);
+          setMaterials(initialMat);
+          void hydrateSiteFromOfflineStores(session.site.id, loadGen);
+
           if (session.keyHash) {
             if (session.role === 'master' || session.role === 'owner') {
               void saveOfflineMasterHash(session.keyHash);
@@ -492,7 +689,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => {
       cancelled = true;
     };
-  }, [showToast]);
+  }, [showToast, hydrateSiteFromOfflineStores]);
 
   // Silent background retry if initial boot check occurred during a momentary network hiccup
   const bgMetaRetryCountRef = useRef<number>(0);
@@ -561,21 +758,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       await waitForFirestorePersistence();
       if (gen !== listenerGenerationRef.current) return;
 
+      if (navigator.onLine !== false) {
+        await flushPendingSyncQueue(siteId);
+        if (gen !== listenerGenerationRef.current) return;
+      }
+
       setSyncStatus({ text: 'Connecting to Firebase…', state: 'syncing' });
       const { unsubscribeAll } = subscribeToSiteCollections(siteId, {
         onLogs: (incomingLogs, meta) => {
-          setLogs(incomingLogs);
-          scheduleIdleWrite(() => saveSiteLogs(siteId, incomingLogs));
-          if (meta.fromCache) {
-            setSyncStatus({
-              text: 'Firebase cache — waiting for server…',
-              state: 'syncing',
-            });
-          } else if (meta.hasPendingWrites) {
-            setSyncStatus({ text: 'Syncing changes…', state: 'syncing' });
-          } else {
-            setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+          if (!meta.fromCache) {
+            hasLiveServerDataRef.current[siteId] = true;
           }
+          void getPendingSyncForSite(siteId).then((pending) => {
+            if (gen !== listenerGenerationRef.current) return;
+            const mergedLogs = applyPendingToCollection(
+              'logs',
+              incomingLogs,
+              pending
+            );
+            logsRef.current = mergedLogs;
+            setLogs(mergedLogs);
+            saveSiteLogs(siteId, mergedLogs);
+            if (pending.length > 0) {
+              setSyncStatus({
+                text: 'Syncing offline changes…',
+                state: 'syncing',
+              });
+            } else if (meta.fromCache) {
+              setSyncStatus({
+                text: 'Firebase cache — waiting for server…',
+                state: 'syncing',
+              });
+            } else if (meta.hasPendingWrites) {
+              setSyncStatus({ text: 'Syncing changes…', state: 'syncing' });
+            } else {
+              setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+            }
+          });
         },
         onLogsError: (err) => {
           console.error('Firestore realtime listener error:', err);
@@ -605,22 +824,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           }
         },
         onMachinery: (incomingMachinery) => {
-          setMachinery(incomingMachinery);
-          scheduleIdleWrite(() => saveSiteMachinery(siteId, incomingMachinery));
+          void getPendingSyncForSite(siteId).then((pending) => {
+            if (gen !== listenerGenerationRef.current) return;
+            const mergedMach = applyPendingToCollection(
+              'machinery',
+              incomingMachinery,
+              pending
+            );
+            machineryRef.current = mergedMach;
+            setMachinery(mergedMach);
+            saveSiteMachinery(siteId, mergedMach);
+          });
         },
         onMilestones: (incomingMilestones) => {
-          setMilestones(incomingMilestones);
-          scheduleIdleWrite(() => saveSiteMilestones(siteId, incomingMilestones));
+          void getPendingSyncForSite(siteId).then((pending) => {
+            if (gen !== listenerGenerationRef.current) return;
+            const mergedMile = applyPendingToCollection(
+              'milestones',
+              incomingMilestones,
+              pending
+            );
+            milestonesRef.current = mergedMile;
+            setMilestones(mergedMile);
+            saveSiteMilestones(siteId, mergedMile);
+          });
         },
         onMaterials: (incomingMaterials) => {
-          setMaterials(incomingMaterials);
-          scheduleIdleWrite(() => saveSiteMaterials(siteId, incomingMaterials));
+          void getPendingSyncForSite(siteId).then((pending) => {
+            if (gen !== listenerGenerationRef.current) return;
+            const mergedMat = applyPendingToCollection(
+              'materials',
+              incomingMaterials,
+              pending
+            );
+            materialsRef.current = mergedMat;
+            setMaterials(mergedMat);
+            saveSiteMaterials(siteId, mergedMat);
+          });
         },
       });
 
       unsubscribeRef.current = unsubscribeAll;
     },
-    [forceSecurityLogout]
+    [forceSecurityLogout, flushPendingSyncQueue]
   );
 
   useEffect(() => {
@@ -640,12 +886,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      void ensureFirestoreOnline();
-      void refreshSecurityMeta();
-      if (activeSite && isFirebaseReady()) {
-        setSyncStatus({ text: 'Reconnecting…', state: 'syncing' });
-        void attachListeners(activeSite.id, sessionKeyHash, authRole);
-      }
+      const reconnect = async () => {
+        let switchedToCloud = false;
+        if (!isFirebaseReady()) {
+          const init = initFirebaseApp();
+          if (!init.initialized) {
+            const delayed = await waitForFirebaseSdkReady(6000);
+            if (delayed.initialized && !isCloudMode) {
+              setIsCloudMode(true);
+              switchedToCloud = true;
+            }
+          } else if (!isCloudMode) {
+            setIsCloudMode(true);
+            switchedToCloud = true;
+          }
+        } else if (!isCloudMode) {
+          setIsCloudMode(true);
+          switchedToCloud = true;
+        }
+        await ensureFirestoreOnline();
+        void refreshSecurityMeta();
+        if (activeSite && isFirebaseReady() && !switchedToCloud) {
+          setSyncStatus({ text: 'Reconnecting…', state: 'syncing' });
+          void attachListeners(activeSite.id, sessionKeyHash, authRole);
+        }
+      };
+      void reconnect();
     };
     const handleOffline = () => {
       setIsOnline(false);
@@ -660,6 +926,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       if (document.visibilityState !== 'visible') return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       void ensureFirestoreOnline();
+      if (activeSite && isFirebaseReady()) {
+        void flushPendingSyncQueue(activeSite.id);
+      }
       if (!activeSite && securityStatus.error) {
         void refreshSecurityMeta();
       }
@@ -679,6 +948,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     authRole,
     securityStatus.error,
     attachListeners,
+    flushPendingSyncQueue,
     refreshSecurityMeta,
   ]);
 
@@ -770,10 +1040,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       const updatedSites = upsertStoredSite(site);
       setSitesList(updatedSites);
 
-      setLogs(getSiteLogs(site.id));
-      setMachinery(getSiteMachinery(site.id));
-      setMilestones(getSiteMilestones(site.id));
-      setMaterials(getSiteMaterials(site.id));
+      const loadGen = ++siteLoadGenRef.current;
+      hasLiveServerDataRef.current[site.id] = false;
+
+      const initialLogs = getSiteLogs(site.id);
+      const initialMach = getSiteMachinery(site.id);
+      const initialMile = getSiteMilestones(site.id);
+      const initialMat = getSiteMaterials(site.id);
+
+      logsRef.current = initialLogs;
+      machineryRef.current = initialMach;
+      milestonesRef.current = initialMile;
+      materialsRef.current = initialMat;
+
+      setLogs(initialLogs);
+      setMachinery(initialMach);
+      setMilestones(initialMile);
+      setMaterials(initialMat);
+      void hydrateSiteFromOfflineStores(site.id, loadGen);
 
       setEditingLogId(null);
       setViewingLogId(null);
@@ -800,7 +1084,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
       showToast(`Signed in (${roleLabel}) — ${site.name}`);
     },
-    [showToast]
+    [showToast, hydrateSiteFromOfflineStores]
   );
 
   const loginWithAccessCode = useCallback(
@@ -1224,6 +1508,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const logout = useCallback(() => {
     listenerGenerationRef.current += 1;
+    siteLoadGenRef.current += 1;
+    hasLiveServerDataRef.current = {};
     if (unsubscribeRef.current) {
       unsubscribeRef.current();
       unsubscribeRef.current = null;
@@ -1242,6 +1528,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     setViewingLogId(null);
     setPageHeaderOverride(null);
     setActiveTab('entry');
+    logsRef.current = [];
+    machineryRef.current = [];
+    milestonesRef.current = [];
+    materialsRef.current = [];
     setLogs([]);
     setMachinery([]);
     setMilestones([]);
@@ -1316,26 +1606,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!activeSite) return;
       const siteId = activeSite.id;
 
-      setLogs((prev) => {
-        const next = [...prev];
-        const existingIndex = next.findIndex(
-          (l) => l.id === docId || l.date === payload.date
-        );
-        if (existingIndex >= 0) {
-          next[existingIndex] = {
-            ...next[existingIndex],
-            ...payload,
-            id: docId,
-          };
-        } else {
-          next.push({
-            id: docId,
-            createdAt: new Date().toISOString(),
-            ...payload,
-          });
-        }
-        saveSiteLogs(siteId, next);
-        return next;
+      const nextLogs = [...logsRef.current];
+      const existingIndex = nextLogs.findIndex(
+        (l) => l.id === docId || l.date === payload.date
+      );
+      if (existingIndex >= 0) {
+        nextLogs[existingIndex] = {
+          ...nextLogs[existingIndex],
+          ...payload,
+          id: docId,
+        };
+      } else {
+        nextLogs.push({
+          id: docId,
+          createdAt: new Date().toISOString(),
+          ...payload,
+        });
+      }
+      logsRef.current = nextLogs;
+      setLogs(nextLogs);
+      saveSiteLogs(siteId, nextLogs);
+
+      const queuedAt = Date.now();
+      void enqueuePendingSync({
+        siteId,
+        collection: 'logs',
+        docId,
+        action: 'upsert',
+        payload,
+        isNewLog,
+        queuedAt,
       });
 
       clearDailyDraft(siteId);
@@ -1346,6 +1646,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         setSyncStatus({ text: 'Saving to Firebase…', state: 'syncing' });
         saveLogDoc(siteId, docId, payload, isNewLog)
           .then(() => {
+            void removePendingSync(siteId, 'logs', docId, queuedAt);
             setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
             showToast(
               `Daily Log for ${payload.date} successfully saved to Firebase.`
@@ -1371,7 +1672,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const deleteDailyLogEntry = useCallback(
     async (logId: string) => {
       if (!activeSite || !logId) return;
-      const target = logs.find((l) => l.id === logId);
+      const siteId = activeSite.id;
+      const target = logsRef.current.find((l) => l.id === logId);
       if (!target) return;
 
       const confirmed = window.confirm(
@@ -1379,29 +1681,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       );
       if (!confirmed) return;
 
-      if (isCloudMode && isFirebaseReady()) {
+      const updated = logsRef.current.filter((l) => l.id !== logId);
+      logsRef.current = updated;
+      setLogs(updated);
+      saveSiteLogs(siteId, updated);
+
+      const queuedAt = Date.now();
+      void enqueuePendingSync({
+        siteId,
+        collection: 'logs',
+        docId: logId,
+        action: 'delete',
+        queuedAt,
+      });
+
+      const online =
+        typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      if (isCloudMode && isFirebaseReady() && online) {
         setSyncStatus({ text: 'Deleting from Firebase…', state: 'syncing' });
         try {
-          await deleteLogDoc(activeSite.id, logId);
+          await deleteLogDoc(siteId, logId);
+          await removePendingSync(siteId, 'logs', logId, queuedAt);
           setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
-        } catch (err: any) {
-          console.error('Firestore delete failed:', err);
-          setSyncStatus({ text: 'Firebase Delete Failed', state: 'error' });
           showToast(
-            `Firebase delete failed: ${err?.code || err?.message || 'Error'}`
+            `Log for ${target.date} successfully deleted from database!`
           );
-          return;
+        } catch (err: any) {
+          console.error('Firestore delete failed (queued for retry):', err);
+          setSyncStatus({ text: 'Local Copy Updated', state: 'syncing' });
+          showToast(
+            `Log for ${target.date} removed locally. Cloud sync will retry online.`
+          );
         }
+      } else {
+        showToast(`Log for ${target.date} deleted locally!`);
       }
-
-      const updated = logs.filter((l) => l.id !== logId);
-      setLogs(updated);
-      saveSiteLogs(activeSite.id, updated);
-      showToast(
-        `Log for ${target.date} successfully deleted from database!`
-      );
     },
-    [activeSite, isCloudMode, logs, showToast]
+    [activeSite, isCloudMode, showToast]
   );
 
   // Machinery CRUD
@@ -1414,25 +1730,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!activeSite) return;
       const siteId = activeSite.id;
 
-      setMachinery((prev) => {
-        const next = [...prev];
-        const idx = next.findIndex((m) => m.id === docId);
-        const record: MachineryRecord = { id: docId, ...payload };
-        if (idx >= 0) next[idx] = record;
-        else next.push(record);
+      const nextMach = [...machineryRef.current];
+      const idx = nextMach.findIndex((m) => m.id === docId);
+      const record: MachineryRecord = { id: docId, ...payload };
+      if (idx >= 0) nextMach[idx] = record;
+      else nextMach.push(record);
 
-        saveSiteMachinery(siteId, next);
+      machineryRef.current = nextMach;
+      setMachinery(nextMach);
+      saveSiteMachinery(siteId, nextMach);
 
-        setLogs((prevLogs) => {
-          const reconciled = syncMachineryIntoLogs(prevLogs, next);
-          saveSiteLogs(siteId, reconciled);
-          return reconciled;
-        });
+      const reconciledLogs = syncMachineryIntoLogs(logsRef.current, nextMach);
+      logsRef.current = reconciledLogs;
+      setLogs(reconciledLogs);
+      saveSiteLogs(siteId, reconciledLogs);
 
-        return next;
+      const queuedAt = Date.now();
+      void enqueuePendingSync({
+        siteId,
+        collection: 'machinery',
+        docId,
+        action: 'upsert',
+        payload,
+        oldDate,
+        queuedAt,
       });
 
-      if (isCloudMode && isFirebaseReady()) {
+      const online =
+        typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      if (isCloudMode && isFirebaseReady() && online) {
         setFormSaving('machinery-form', true);
         setSyncStatus({
           text: 'Saving Machinery to Firebase...',
@@ -1440,12 +1766,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         });
         saveMachineryDocAndSyncLogs(siteId, docId, payload, oldDate)
           .then(() => {
+            void removePendingSync(siteId, 'machinery', docId, queuedAt);
             setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
             showToast('Machinery log successfully saved to Firebase!');
           })
           .catch((err: any) => {
             console.error('Machinery save failed:', err);
-            setSyncStatus({ text: 'Firebase Save Failed', state: 'error' });
+            setSyncStatus({ text: 'Local Copy Saved', state: 'syncing' });
             showToast(
               'Machinery saved locally. Firebase sync will retry when connection is available.'
             );
@@ -1463,38 +1790,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const deleteMachineryEntry = useCallback(
     async (id: string) => {
       if (!activeSite || !id) return;
+      const siteId = activeSite.id;
       const confirmed = window.confirm(
         'Are you sure you want to delete this machinery entry?'
       );
       if (!confirmed) return;
 
-      const itemToDelete = machinery.find((m) => m.id === id);
+      const itemToDelete = machineryRef.current.find((m) => m.id === id);
       const targetDate = itemToDelete ? itemToDelete.date : null;
 
-      if (isCloudMode && isFirebaseReady()) {
+      const updated = machineryRef.current.filter((m) => m.id !== id);
+      machineryRef.current = updated;
+      setMachinery(updated);
+      saveSiteMachinery(siteId, updated);
+
+      const reconciledLogs = syncMachineryIntoLogs(logsRef.current, updated);
+      logsRef.current = reconciledLogs;
+      setLogs(reconciledLogs);
+      saveSiteLogs(siteId, reconciledLogs);
+
+      const queuedAt = Date.now();
+      void enqueuePendingSync({
+        siteId,
+        collection: 'machinery',
+        docId: id,
+        action: 'delete',
+        targetDate,
+        queuedAt,
+      });
+
+      const online =
+        typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      if (isCloudMode && isFirebaseReady() && online) {
         setSyncStatus({ text: 'Deleting from Firebase...', state: 'syncing' });
         try {
-          await deleteMachineryDocAndSyncLogs(activeSite.id, id, targetDate);
+          await deleteMachineryDocAndSyncLogs(siteId, id, targetDate);
+          await removePendingSync(siteId, 'machinery', id, queuedAt);
           setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
         } catch (err) {
           console.error('Machinery delete failed:', err);
-          setSyncStatus({ text: 'Firebase Delete Failed', state: 'error' });
+          setSyncStatus({ text: 'Local Copy Updated', state: 'syncing' });
         }
       }
 
-      const updated = machinery.filter((m) => m.id !== id);
-      setMachinery(updated);
-      saveSiteMachinery(activeSite.id, updated);
-
-      setLogs((prevLogs) => {
-        const reconciled = syncMachineryIntoLogs(prevLogs, updated);
-        saveSiteLogs(activeSite.id, reconciled);
-        return reconciled;
-      });
-
       showToast('Machinery entry deleted successfully!');
     },
-    [activeSite, isCloudMode, machinery, showToast]
+    [activeSite, isCloudMode, showToast]
   );
 
   // Milestones CRUD
@@ -1502,9 +1843,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     async (docId: string, payload: Omit<MilestoneRecord, 'id'>) => {
       if (!activeSite) return;
       const siteId = activeSite.id;
-      const isEdit = milestones.some((m) => m.id === docId);
+      const isEdit = milestonesRef.current.some((m) => m.id === docId);
 
-      if (isCloudMode && isFirebaseReady()) {
+      const nextMile = [...milestonesRef.current];
+      const idx = nextMile.findIndex((m) => m.id === docId);
+      if (idx >= 0) nextMile[idx] = { id: docId, ...payload };
+      else nextMile.push({ id: docId, ...payload });
+      milestonesRef.current = nextMile;
+      setMilestones(nextMile);
+      saveSiteMilestones(siteId, nextMile);
+
+      const queuedAt = Date.now();
+      void enqueuePendingSync({
+        siteId,
+        collection: 'milestones',
+        docId,
+        action: 'upsert',
+        payload,
+        queuedAt,
+      });
+
+      const online =
+        typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      if (isCloudMode && isFirebaseReady() && online) {
         setFormSaving('milestone-form', true);
         setSyncStatus({
           text: 'Saving milestone to Firebase...',
@@ -1512,6 +1873,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         });
         try {
           await saveMilestoneDoc(siteId, docId, payload);
+          await removePendingSync(siteId, 'milestones', docId, queuedAt);
           setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
           showToast(
             isEdit
@@ -1520,8 +1882,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           );
         } catch (err) {
           console.error('Milestone save failed:', err);
-          setSyncStatus({ text: 'Firebase Save Failed', state: 'error' });
-          showToast('Firebase save failed, local backup kept.');
+          setSyncStatus({ text: 'Local Copy Saved', state: 'syncing' });
+          showToast('Saved locally. Cloud sync will retry automatically.');
         } finally {
           setFormSaving('milestone-form', false);
         }
@@ -1532,23 +1894,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             : 'Milestone added locally!'
         );
       }
-
-      setMilestones((prev) => {
-        const next = [...prev];
-        const idx = next.findIndex((m) => m.id === docId);
-        if (idx >= 0) next[idx] = { id: docId, ...payload };
-        else next.push({ id: docId, ...payload });
-        saveSiteMilestones(siteId, next);
-        return next;
-      });
     },
-    [activeSite, isCloudMode, milestones, setFormSaving, showToast]
+    [activeSite, isCloudMode, setFormSaving, showToast]
   );
 
   const deleteMilestoneEntry = useCallback(
     async (id: string) => {
       if (!activeSite || !id) return;
-      const item = milestones.find((m) => m.id === id);
+      const siteId = activeSite.id;
+      const item = milestonesRef.current.find((m) => m.id === id);
       const confirmed = window.confirm(
         `Are you sure you want to delete the milestone "${
           item ? item.name : ''
@@ -1556,26 +1910,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       );
       if (!confirmed) return;
 
-      if (isCloudMode && isFirebaseReady()) {
+      const updated = milestonesRef.current.filter((m) => m.id !== id);
+      milestonesRef.current = updated;
+      setMilestones(updated);
+      saveSiteMilestones(siteId, updated);
+
+      const queuedAt = Date.now();
+      void enqueuePendingSync({
+        siteId,
+        collection: 'milestones',
+        docId: id,
+        action: 'delete',
+        queuedAt,
+      });
+
+      const online =
+        typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      if (isCloudMode && isFirebaseReady() && online) {
         setSyncStatus({
           text: 'Deleting milestone from Firebase...',
           state: 'syncing',
         });
         try {
-          await deleteMilestoneDoc(activeSite.id, id);
+          await deleteMilestoneDoc(siteId, id);
+          await removePendingSync(siteId, 'milestones', id, queuedAt);
           setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
         } catch (err) {
           console.error('Milestone delete failed:', err);
-          setSyncStatus({ text: 'Firebase Delete Failed', state: 'error' });
+          setSyncStatus({ text: 'Local Copy Updated', state: 'syncing' });
         }
       }
 
-      const updated = milestones.filter((m) => m.id !== id);
-      setMilestones(updated);
-      saveSiteMilestones(activeSite.id, updated);
       showToast('Milestone deleted successfully!');
     },
-    [activeSite, isCloudMode, milestones, showToast]
+    [activeSite, isCloudMode, showToast]
   );
 
   // Materials CRUD
@@ -1583,27 +1951,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     (docId: string, payload: MaterialEntry) => {
       if (!activeSite) return;
       const siteId = activeSite.id;
-      const isEdit = materials.some((m) => m.id === docId);
+      const isEdit = materialsRef.current.some((m) => m.id === docId);
 
-      setMaterials((prev) => {
-        const next = [...prev];
-        const existingIdx = next.findIndex((m) => m.id === docId);
-        if (existingIdx !== -1) {
-          next[existingIdx] = { ...next[existingIdx], ...payload };
-        } else {
-          next.unshift(payload);
-        }
-        next.sort((a, b) => {
-          const dateDiff = String(b.date || '').localeCompare(
-            String(a.date || '')
-          );
-          if (dateDiff !== 0) return dateDiff;
-          return String(a.materialName || '').localeCompare(
-            String(b.materialName || '')
-          );
-        });
-        saveSiteMaterials(siteId, next);
-        return next;
+      const nextMat = [...materialsRef.current];
+      const existingIdx = nextMat.findIndex((m) => m.id === docId);
+      if (existingIdx !== -1) {
+        nextMat[existingIdx] = { ...nextMat[existingIdx], ...payload };
+      } else {
+        nextMat.unshift(payload);
+      }
+      nextMat.sort((a, b) => {
+        const dateDiff = String(b.date || '').localeCompare(
+          String(a.date || '')
+        );
+        if (dateDiff !== 0) return dateDiff;
+        return String(a.materialName || '').localeCompare(
+          String(b.materialName || '')
+        );
+      });
+      materialsRef.current = nextMat;
+      setMaterials(nextMat);
+      saveSiteMaterials(siteId, nextMat);
+
+      const queuedAt = Date.now();
+      void enqueuePendingSync({
+        siteId,
+        collection: 'materials',
+        docId,
+        action: 'upsert',
+        payload,
+        queuedAt,
       });
 
       const online =
@@ -1624,6 +2001,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         });
         saveMaterialDoc(siteId, docId, payload)
           .then(() => {
+            void removePendingSync(siteId, 'materials', docId, queuedAt);
             setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
           })
           .catch((err) => {
@@ -1638,13 +2016,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           });
       }
     },
-    [activeSite, isCloudMode, materials, setFormSaving, showToast]
+    [activeSite, isCloudMode, setFormSaving, showToast]
   );
 
   const deleteMaterialEntry = useCallback(
     async (materialId: string) => {
       if (!activeSite || !materialId) return;
-      const item = materials.find((m) => m.id === materialId);
+      const siteId = activeSite.id;
+      const item = materialsRef.current.find((m) => m.id === materialId);
       const label =
         item && item.materialName
           ? `"${item.materialName}"`
@@ -1654,31 +2033,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       );
       if (!confirmed) return;
 
-      const updated = materials.filter((m) => m.id !== materialId);
+      const updated = materialsRef.current.filter((m) => m.id !== materialId);
+      materialsRef.current = updated;
       setMaterials(updated);
-      saveSiteMaterials(activeSite.id, updated);
+      saveSiteMaterials(siteId, updated);
       showToast('Material entry deleted successfully.');
 
-      if (isCloudMode && isFirebaseReady()) {
-        const online =
-          typeof navigator === 'undefined' ? true : navigator.onLine !== false;
-        if (online) {
-          setSyncStatus({
-            text: 'Updating Firebase…',
-            state: 'syncing',
-          });
-        }
+      const queuedAt = Date.now();
+      void enqueuePendingSync({
+        siteId,
+        collection: 'materials',
+        docId: materialId,
+        action: 'delete',
+        queuedAt,
+      });
+
+      const online =
+        typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      if (isCloudMode && isFirebaseReady() && online) {
+        setSyncStatus({
+          text: 'Updating Firebase…',
+          state: 'syncing',
+        });
         try {
-          await deleteMaterialDoc(activeSite.id, materialId);
-          if (online) {
-            setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
-          }
+          await deleteMaterialDoc(siteId, materialId);
+          await removePendingSync(siteId, 'materials', materialId, queuedAt);
+          setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
         } catch (err) {
           console.error('Error deleting material from Firestore:', err);
+          setSyncStatus({ text: 'Local Copy Updated', state: 'syncing' });
         }
       }
     },
-    [activeSite, isCloudMode, materials, showToast]
+    [activeSite, isCloudMode, showToast]
   );
 
   const openLightbox = useCallback((images: string[], index = 0) => {

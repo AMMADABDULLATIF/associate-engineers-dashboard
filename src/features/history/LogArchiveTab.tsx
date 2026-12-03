@@ -45,7 +45,7 @@ export const LogArchiveTab: React.FC = () => {
     return map;
   }, [machinery]);
 
-  const materialSummaryByDate = useMemo(() => {
+  const materialEntriesByDate = useMemo(() => {
     const grouped = new Map<string, string[]>();
     materials.forEach((m) => {
       if (!m.date) return;
@@ -64,11 +64,7 @@ export const LogArchiveTab: React.FC = () => {
       if (arr) arr.push(entry);
       else grouped.set(m.date, [entry]);
     });
-    const summaryMap = new Map<string, string>();
-    grouped.forEach((entries, dateKey) => {
-      summaryMap.set(dateKey, entries.join(', '));
-    });
-    return summaryMap;
+    return grouped;
   }, [materials]);
 
   const filteredLogs = useMemo(() => {
@@ -266,8 +262,7 @@ export const LogArchiveTab: React.FC = () => {
               paginatedItems.map((log) => {
                 const machCount = machineryCountByDate.get(log.date) || 0;
                 const imagesCount = log.images ? log.images.length : 0;
-                const matSummary =
-                  materialSummaryByDate.get(log.date) || 'None logged';
+                const matEntries = materialEntriesByDate.get(log.date) || [];
 
                 return (
                   <div
@@ -316,10 +311,29 @@ export const LogArchiveTab: React.FC = () => {
 
                     <div className="hist-stat-strip text-xs text-slate-300">
                       <div className="hist-stat-full">
-                        <strong className="text-slate-400 block mb-0.5 text-[11px]">
+                        <strong className="text-slate-400 block mb-1 text-[11px]">
                           Site Store Materials:
                         </strong>
-                        <p className="leading-snug">{matSummary}</p>
+                        {matEntries.length > 0 ? (
+                          <ul className="space-y-1">
+                            {matEntries.map((entry, idx) => (
+                              <li
+                                key={idx}
+                                className="text-[11px] leading-[1.4] flex items-start gap-1.5"
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className="text-amber-400 select-none"
+                                >
+                                  •
+                                </span>
+                                <span>{entry}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="leading-snug">None logged</p>
+                        )}
                       </div>
                       <div>
                         <strong className="text-slate-400 block mb-0.5 text-[11px]">

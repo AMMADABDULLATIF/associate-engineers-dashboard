@@ -120,39 +120,45 @@ export function downloadLogPDF(
 
     const supervisorName = String(log.supervisor || '').trim();
 
+    const siteTitle = String(site ? site.name : '--').trim();
+
     if (supervisorName) {
+      doc.setFontSize(8.5);
+      const siteLines = doc.splitTextToSize(siteTitle, 68);
+      const supLines = doc.splitTextToSize(supervisorName, 68);
+      const lineCount = Math.max(siteLines.length, supLines.length, 1);
+      const boxH = Math.max(14.5, 9.5 + lineCount * 4);
+
       doc.setFillColor(244, 247, 252);
       doc.setDrawColor(210, 221, 238);
-      doc.roundedRect(margin, y, contentWidth, 14.5, 2, 2, 'FD');
+      doc.roundedRect(margin, y, contentWidth, boxH, 2, 2, 'FD');
 
-      doc.setFontSize(8.5);
       doc.setTextColor(100, 116, 139);
       doc.setFont('helvetica', 'bold');
       doc.text('SITE:', margin + 4, y + 5.5);
-      doc.text('SUPERVISOR:', margin + 4, y + 11.2);
+      doc.text('SUPERVISOR:', margin + 4, y + 5.5 + siteLines.length * 4 + 1.5);
       doc.text('WEATHER:', margin + 102, y + 5.5);
       doc.text('TOTAL LABOUR:', margin + 102, y + 11.2);
 
       doc.setTextColor(15, 23, 42);
       doc.setFont('helvetica', 'bold');
-      doc.text(
-        String(site ? site.name : '--').substring(0, 38),
-        margin + 28,
-        y + 5.5
-      );
+      doc.text(siteLines, margin + 28, y + 5.5);
       doc.setFont('helvetica', 'normal');
-      doc.text(supervisorName.substring(0, 38), margin + 28, y + 11.2);
+      doc.text(supLines, margin + 28, y + 5.5 + siteLines.length * 4 + 1.5);
       doc.text(String(log.weather || 'Normal'), margin + 132, y + 5.5);
       doc.setFont('helvetica', 'bold');
       doc.text(`${log.totalLabor || 0} Workers`, margin + 132, y + 11.2);
 
-      y += 19;
+      y += boxH + 4.5;
     } else {
+      doc.setFontSize(8.2);
+      const siteLines = doc.splitTextToSize(siteTitle, 62);
+      const boxH = Math.max(9.5, 5.5 + siteLines.length * 3.8);
+
       doc.setFillColor(244, 247, 252);
       doc.setDrawColor(210, 221, 238);
-      doc.roundedRect(margin, y, contentWidth, 9.5, 2, 2, 'FD');
+      doc.roundedRect(margin, y, contentWidth, boxH, 2, 2, 'FD');
 
-      doc.setFontSize(8.2);
       doc.setTextColor(100, 116, 139);
       doc.setFont('helvetica', 'bold');
       doc.text('SITE:', margin + 4, y + 6.1);
@@ -161,17 +167,17 @@ export function downloadLogPDF(
 
       doc.setTextColor(15, 23, 42);
       doc.setFont('helvetica', 'bold');
+      doc.text(siteLines, margin + 15, y + 6.1);
+      doc.setFont('helvetica', 'normal');
       doc.text(
-        String(site ? site.name : '--').substring(0, 32),
-        margin + 15,
+        doc.splitTextToSize(String(log.weather || 'Normal'), 30),
+        margin + 103,
         y + 6.1
       );
-      doc.setFont('helvetica', 'normal');
-      doc.text(String(log.weather || 'Normal').substring(0, 20), margin + 103, y + 6.1);
       doc.setFont('helvetica', 'bold');
       doc.text(`${log.totalLabor || 0} Workers`, margin + 164, y + 6.1);
 
-      y += 14;
+      y += boxH + 4.5;
     }
 
     const checkBreak = (needed: number) => {
@@ -311,85 +317,101 @@ export function downloadLogPDF(
       doc.setFontSize(7.2);
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(30, 45, 75);
-      doc.text('Material Name', margin + 3, y + 3.8);
-      doc.text('Category', margin + 52, y + 3.8);
-      doc.text('Open', margin + 91, y + 3.8, { align: 'right' });
-      doc.text('In', margin + 106, y + 3.8, { align: 'right' });
-      doc.text('Out', margin + 121, y + 3.8, { align: 'right' });
-      doc.text('Balance', margin + 143, y + 3.8, { align: 'right' });
-      doc.text('Supplier / Note', margin + 147, y + 3.8);
-      doc.text('Status', margin + contentWidth - 3, y + 3.8, {
+      doc.text('Material Name', margin + 2.5, y + 3.8);
+      doc.text('Category', margin + 48, y + 3.8);
+      doc.text('Open', margin + 89, y + 3.8, { align: 'right' });
+      doc.text('In', margin + 103, y + 3.8, { align: 'right' });
+      doc.text('Out', margin + 117, y + 3.8, { align: 'right' });
+      doc.text('Balance', margin + 140, y + 3.8, { align: 'right' });
+      doc.text('Supplier / Note', margin + 143, y + 3.8);
+      doc.text('Status', margin + contentWidth - 2.5, y + 3.8, {
         align: 'right',
       });
       y += 5.4;
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
+      doc.setFontSize(7.4);
       dayMats.forEach((m, i) => {
-        checkBreak(5.5);
-        if (i % 2 === 1) {
-          doc.setFillColor(248, 250, 254);
-          doc.rect(margin, y, contentWidth, 5.1, 'F');
-        }
-        doc.setDrawColor(232, 238, 248);
-        doc.line(margin, y + 5.1, margin + contentWidth, y + 5.1);
-
         const isLow =
           (Number(m.minAlertLimit) || 0) > 0 &&
           (Number(m.balance) || 0) < (Number(m.minAlertLimit) || 0);
         const supplierTxt = m.supplier || m.note || '-';
 
-        doc.setTextColor(25, 35, 55);
         doc.setFont('helvetica', 'bold');
-        doc.text(
-          String(m.materialName || '').substring(0, 27),
-          margin + 3,
-          y + 3.6
+        const nameLines = doc.splitTextToSize(
+          String(m.materialName || ''),
+          43
+        );
+        const balLines = doc.splitTextToSize(
+          `${m.balance ?? 0} ${m.unit || ''}`.trim(),
+          21
         );
         doc.setFont('helvetica', 'normal');
-        doc.text(
-          String(m.category || 'General').substring(0, 17),
-          margin + 52,
-          y + 3.6
+        const catLines = doc.splitTextToSize(
+          String(m.category || 'General'),
+          29
         );
-        doc.text(String(m.openingStock ?? 0), margin + 91, y + 3.6, {
+        const supLines = doc.splitTextToSize(String(supplierTxt), 24);
+
+        const maxLines = Math.max(
+          nameLines.length,
+          catLines.length,
+          balLines.length,
+          supLines.length,
+          1
+        );
+        const rowH = Math.max(5.1, maxLines * 3.5 + 1.8);
+
+        checkBreak(rowH + 0.5);
+        if (i % 2 === 1) {
+          doc.setFillColor(248, 250, 254);
+          doc.rect(margin, y, contentWidth, rowH, 'F');
+        }
+        doc.setDrawColor(232, 238, 248);
+        doc.line(margin, y + rowH, margin + contentWidth, y + rowH);
+
+        doc.setTextColor(25, 35, 55);
+        doc.setFont('helvetica', 'bold');
+        doc.text(nameLines, margin + 2.5, y + 3.6);
+
+        doc.setFont('helvetica', 'normal');
+        doc.text(catLines, margin + 48, y + 3.6);
+
+        doc.text(String(m.openingStock ?? 0), margin + 89, y + 3.6, {
           align: 'right',
         });
         doc.setTextColor(21, 128, 61);
-        doc.text('+' + String(m.receivedQty ?? 0), margin + 106, y + 3.6, {
+        doc.text('+' + String(m.receivedQty ?? 0), margin + 103, y + 3.6, {
           align: 'right',
         });
         doc.setTextColor(180, 83, 9);
-        doc.text('-' + String(m.usedQty ?? 0), margin + 121, y + 3.6, {
+        doc.text('-' + String(m.usedQty ?? 0), margin + 117, y + 3.6, {
           align: 'right',
         });
+
         doc.setTextColor(15, 23, 42);
         doc.setFont('helvetica', 'bold');
-        doc.text(
-          `${m.balance ?? 0} ${m.unit || ''}`.trim().substring(0, 14),
-          margin + 143,
-          y + 3.6,
-          { align: 'right' }
-        );
+        doc.text(balLines, margin + 140, y + 3.6, { align: 'right' });
+
         doc.setFont('helvetica', 'normal');
         doc.setTextColor(71, 85, 105);
-        doc.text(String(supplierTxt).substring(0, 16), margin + 147, y + 3.6);
+        doc.text(supLines, margin + 143, y + 3.6);
 
         if (isLow) {
           doc.setTextColor(185, 28, 28);
           doc.setFont('helvetica', 'bold');
-          doc.text('LOW STOCK', margin + contentWidth - 3, y + 3.6, {
+          doc.text('LOW STOCK', margin + contentWidth - 2.5, y + 3.6, {
             align: 'right',
           });
         } else {
           doc.setTextColor(21, 128, 61);
           doc.setFont('helvetica', 'bold');
-          doc.text('In Stock', margin + contentWidth - 3, y + 3.6, {
+          doc.text('In Stock', margin + contentWidth - 2.5, y + 3.6, {
             align: 'right',
           });
         }
         doc.setFont('helvetica', 'normal');
-        y += 5.1;
+        y += rowH;
       });
       y += 4;
     }
@@ -422,27 +444,29 @@ export function downloadLogPDF(
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.6);
       dayMach.forEach((m, i) => {
-        checkBreak(5.5);
+        doc.setFont('helvetica', 'bold');
+        const eqLines = doc.splitTextToSize(String(m.name || ''), 56);
+        doc.setFont('helvetica', 'normal');
+        const remLines = doc.splitTextToSize(String(m.remarks || '-'), 73);
+        const rowH = Math.max(5.1, Math.max(eqLines.length, remLines.length, 1) * 3.6 + 1.8);
+
+        checkBreak(rowH + 0.5);
         if (i % 2 === 1) {
           doc.setFillColor(248, 250, 254);
-          doc.rect(margin, y, contentWidth, 5.1, 'F');
+          doc.rect(margin, y, contentWidth, rowH, 'F');
         }
         doc.setDrawColor(232, 238, 248);
-        doc.line(margin, y + 5.1, margin + contentWidth, y + 5.1);
+        doc.line(margin, y + rowH, margin + contentWidth, y + rowH);
 
         doc.setTextColor(25, 35, 55);
         doc.setFont('helvetica', 'bold');
-        doc.text(String(m.name || '').substring(0, 34), margin + 3, y + 3.6);
+        doc.text(eqLines, margin + 3, y + 3.6);
         doc.setFont('helvetica', 'normal');
         doc.text(`${m.hours || 0} Hrs`, margin + 74, y + 3.6, { align: 'right' });
         doc.text(`${m.fuel || 0} Ltr`, margin + 102, y + 3.6, { align: 'right' });
         doc.setTextColor(71, 85, 105);
-        doc.text(
-          String(m.remarks || '-').substring(0, 45),
-          margin + 110,
-          y + 3.6
-        );
-        y += 5.1;
+        doc.text(remLines, margin + 110, y + 3.6);
+        y += rowH;
       });
       y += 4;
     }
@@ -537,7 +561,7 @@ export function downloadLogPDF(
       doc.setFontSize(7.5);
       doc.setTextColor(100, 116, 139);
       doc.text(
-        'Associate Engineers Worksite Dashboard | Confidential Daily Site Log',
+        'Associate Engineers — Project Execution & Control Hub | Confidential Daily Site Log',
         margin,
         pageHeight - 7
       );

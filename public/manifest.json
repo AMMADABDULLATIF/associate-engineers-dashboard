@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "ASSOCIATE ENGINEERS - Daily Site Log",
-  "short_name": "AE Site Log",
-  "description": "Daily Construction Site Activity, Machinery & Fuel Log Dashboard",
+  "name": "ASSOCIATE ENGINEERS - Project Execution & Control Hub",
+  "short_name": "AE Control Hub",
+  "description": "Project Execution & Control Hub — Daily site logs, machinery & fuel tracking, milestones, analytics, and site store management.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

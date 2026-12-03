@@ -43,11 +43,13 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
-function writeJson(key: string, value: unknown): void {
+function writeJson(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch (err) {
     console.warn('localStorage write warning:', err);
+    return false;
   }
 }
 
@@ -152,8 +154,30 @@ export interface OfflineAuthVault {
 }
 
 const OFFLINE_AUTH_DB_NAME = 'AE_OFFLINE_AUTH_DB';
+const OFFLINE_AUTH_DB_VERSION = 2;
 const OFFLINE_AUTH_STORE = 'auth_vault';
+const OFFLINE_SITE_DATA_STORE = 'site_collections';
+const OFFLINE_PENDING_SYNC_STORE = 'pending_sync';
 const OFFLINE_AUTH_RECORD_KEY = 'vault';
+
+export type OfflineSyncCollection =
+  | 'logs'
+  | 'machinery'
+  | 'milestones'
+  | 'materials';
+
+export interface PendingSyncItem {
+  key: string;
+  siteId: string;
+  collection: OfflineSyncCollection;
+  docId: string;
+  action: 'upsert' | 'delete';
+  payload?: any;
+  isNewLog?: boolean;
+  oldDate?: string | null;
+  targetDate?: string | null;
+  queuedAt: number;
+}
 
 function normalizeOfflineVault(raw: unknown): OfflineAuthVault {
   const data = (raw && typeof raw === 'object' ? raw : {}) as Partial<OfflineAuthVault>;
@@ -221,15 +245,24 @@ function openOfflineAuthDb(): Promise<IDBDatabase | null> {
         settled = true;
         resolve(null);
       }
-    }, 1200);
+    }, 1500);
 
     try {
-      const req = window.indexedDB.open(OFFLINE_AUTH_DB_NAME, 1);
+      const req = window.indexedDB.open(
+        OFFLINE_AUTH_DB_NAME,
+        OFFLINE_AUTH_DB_VERSION
+      );
       req.onupgradeneeded = () => {
         try {
           const db = req.result;
           if (!db.objectStoreNames.contains(OFFLINE_AUTH_STORE)) {
             db.createObjectStore(OFFLINE_AUTH_STORE);
+          }
+          if (!db.objectStoreNames.contains(OFFLINE_SITE_DATA_STORE)) {
+            db.createObjectStore(OFFLINE_SITE_DATA_STORE);
+          }
+          if (!db.objectStoreNames.contains(OFFLINE_PENDING_SYNC_STORE)) {
+            db.createObjectStore(OFFLINE_PENDING_SYNC_STORE);
           }
         } catch {
           // ignore upgrade errors
@@ -447,10 +480,27 @@ export async function clearOfflineAuthVault(): Promise<void> {
   const db = await openOfflineAuthDb();
   if (!db) return;
   await new Promise<void>((resolve) => {
-    const timer = window.setTimeout(resolve, 1000);
+    const timer = window.setTimeout(resolve, 1200);
     try {
-      const tx = db.transaction(OFFLINE_AUTH_STORE, 'readwrite');
-      tx.objectStore(OFFLINE_AUTH_STORE).clear();
+      const stores = [
+        OFFLINE_AUTH_STORE,
+        OFFLINE_SITE_DATA_STORE,
+        OFFLINE_PENDING_SYNC_STORE,
+      ].filter((name) => db.objectStoreNames.contains(name));
+      if (!stores.length) {
+        window.clearTimeout(timer);
+        try {
+          db.close();
+        } catch {
+          // ignore
+        }
+        resolve();
+        return;
+      }
+      const tx = db.transaction(stores, 'readwrite');
+      stores.forEach((name) => {
+        tx.objectStore(name).clear();
+      });
       tx.oncomplete = () => {
         window.clearTimeout(timer);
         try {
@@ -475,13 +525,402 @@ export async function clearOfflineAuthVault(): Promise<void> {
   });
 }
 
+async function readIdbStoreValue<T>(
+  storeName: string,
+  key: string
+): Promise<T | null> {
+  const db = await openOfflineAuthDb();
+  if (!db || !db.objectStoreNames.contains(storeName)) {
+    try {
+      db?.close();
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
+    }, 1200);
+    try {
+      const tx = db.transaction(storeName, 'readonly');
+      const req = tx.objectStore(storeName).get(key);
+      req.onsuccess = () => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve((req.result as T) ?? null);
+        }
+      };
+      req.onerror = () => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(null);
+        }
+      };
+      tx.oncomplete = () => {
+        try {
+          db.close();
+        } catch {
+          // ignore
+        }
+      };
+      tx.onabort = () => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(null);
+        }
+        try {
+          db.close();
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(null);
+      }
+    }
+  });
+}
+
+async function writeIdbStoreValue(
+  storeName: string,
+  key: string,
+  value: unknown
+): Promise<void> {
+  const db = await openOfflineAuthDb();
+  if (!db || !db.objectStoreNames.contains(storeName)) {
+    try {
+      db?.close();
+    } catch {
+      // ignore
+    }
+    return;
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    }, 1200);
+    try {
+      const tx = db.transaction(storeName, 'readwrite');
+      tx.objectStore(storeName).put(value, key);
+      tx.oncomplete = () => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve();
+        }
+        try {
+          db.close();
+        } catch {
+          // ignore
+        }
+      };
+      tx.onerror = () => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve();
+        }
+      };
+      tx.onabort = () => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve();
+        }
+      };
+    } catch {
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timer);
+        resolve();
+      }
+    }
+  });
+}
+
+async function deleteIdbStoreKey(storeName: string, key: string): Promise<void> {
+  const db = await openOfflineAuthDb();
+  if (!db || !db.objectStoreNames.contains(storeName)) {
+    try {
+      db?.close();
+    } catch {
+      // ignore
+    }
+    return;
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    }, 1000);
+    try {
+      const tx = db.transaction(storeName, 'readwrite');
+      tx.objectStore(storeName).delete(key);
+      tx.oncomplete = () => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve();
+        }
+        try {
+          db.close();
+        } catch {
+          // ignore
+        }
+      };
+      tx.onerror = () => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve();
+        }
+      };
+      tx.onabort = () => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve();
+        }
+      };
+    } catch {
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timer);
+        resolve();
+      }
+    }
+  });
+}
+
+async function readAllPendingIdb(): Promise<PendingSyncItem[]> {
+  const db = await openOfflineAuthDb();
+  if (!db || !db.objectStoreNames.contains(OFFLINE_PENDING_SYNC_STORE)) {
+    try {
+      db?.close();
+    } catch {
+      // ignore
+    }
+    return [];
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve([]);
+      }
+    }, 1200);
+    try {
+      const tx = db.transaction(OFFLINE_PENDING_SYNC_STORE, 'readonly');
+      const req = tx.objectStore(OFFLINE_PENDING_SYNC_STORE).getAll();
+      req.onsuccess = () => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(Array.isArray(req.result) ? req.result : []);
+        }
+      };
+      req.onerror = () => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve([]);
+        }
+      };
+      tx.oncomplete = () => {
+        try {
+          db.close();
+        } catch {
+          // ignore
+        }
+      };
+      tx.onabort = () => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve([]);
+        }
+        try {
+          db.close();
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timer);
+        resolve([]);
+      }
+    }
+  });
+}
+
+const PENDING_SYNC_LS_KEY = 'AE_PENDING_SYNC_QUEUE_V1';
+
+function readPendingSyncLs(): PendingSyncItem[] {
+  const arr = readJson<PendingSyncItem[]>(PENDING_SYNC_LS_KEY, []);
+  return Array.isArray(arr) ? arr : [];
+}
+
+function writePendingSyncLs(items: PendingSyncItem[]): void {
+  writeJson(PENDING_SYNC_LS_KEY, items);
+}
+
+export function makePendingSyncKey(
+  siteId: string,
+  collection: OfflineSyncCollection,
+  docId: string
+): string {
+  return `${siteId}::${collection}::${docId}`;
+}
+
+export async function enqueuePendingSync(
+  item: Omit<PendingSyncItem, 'key'>
+): Promise<void> {
+  const key = makePendingSyncKey(item.siteId, item.collection, item.docId);
+  const fullItem: PendingSyncItem = { ...item, key };
+
+  const currentLs = readPendingSyncLs().filter((x) => x.key !== key);
+  currentLs.push(fullItem);
+  writePendingSyncLs(currentLs);
+
+  await writeIdbStoreValue(OFFLINE_PENDING_SYNC_STORE, key, fullItem);
+}
+
+export async function removePendingSync(
+  siteId: string,
+  collection: OfflineSyncCollection,
+  docId: string,
+  expectedQueuedAt?: number
+): Promise<void> {
+  const key = makePendingSyncKey(siteId, collection, docId);
+  const currentLs = readPendingSyncLs();
+  const targetLs = currentLs.find((x) => x.key === key);
+  if (
+    expectedQueuedAt !== undefined &&
+    targetLs &&
+    targetLs.queuedAt > expectedQueuedAt
+  ) {
+    // A newer offline edit replaced this queued item while the earlier upload was in flight
+    return;
+  }
+
+  writePendingSyncLs(currentLs.filter((x) => x.key !== key));
+
+  if (expectedQueuedAt !== undefined) {
+    const existingIdb = await readIdbStoreValue<PendingSyncItem>(
+      OFFLINE_PENDING_SYNC_STORE,
+      key
+    );
+    if (existingIdb && existingIdb.queuedAt > expectedQueuedAt) {
+      return;
+    }
+  }
+  await deleteIdbStoreKey(OFFLINE_PENDING_SYNC_STORE, key);
+}
+
+export async function getPendingSyncForSite(
+  siteId: string
+): Promise<PendingSyncItem[]> {
+  const lsItems = readPendingSyncLs().filter((x) => x.siteId === siteId);
+  const idbItems = (await readAllPendingIdb()).filter(
+    (x) => x.siteId === siteId
+  );
+  const byKey = new Map<string, PendingSyncItem>();
+  lsItems.forEach((item) => byKey.set(item.key, item));
+  idbItems.forEach((item) => {
+    const prev = byKey.get(item.key);
+    if (!prev || item.queuedAt >= prev.queuedAt) {
+      byKey.set(item.key, item);
+    }
+  });
+  return Array.from(byKey.values()).sort((a, b) => a.queuedAt - b.queuedAt);
+}
+
+export function applyPendingToCollection<T extends { id: string }>(
+  collection: OfflineSyncCollection,
+  items: T[],
+  pendingItems: PendingSyncItem[]
+): T[] {
+  const relevant = pendingItems.filter((p) => p.collection === collection);
+  if (!relevant.length) return items;
+
+  const next = [...items];
+  relevant.forEach((p) => {
+    const idx = next.findIndex((entry) => entry.id === p.docId);
+    if (p.action === 'delete') {
+      if (idx >= 0) next.splice(idx, 1);
+    } else if (p.action === 'upsert' && p.payload) {
+      const mergedItem = { id: p.docId, ...p.payload } as T;
+      if (idx >= 0) {
+        next[idx] = { ...next[idx], ...mergedItem };
+      } else {
+        next.unshift(mergedItem);
+      }
+    }
+  });
+
+  if (collection === 'materials') {
+    next.sort((a: any, b: any) => {
+      const dateDiff = String(b.date || '').localeCompare(String(a.date || ''));
+      if (dateDiff !== 0) return dateDiff;
+      return String(a.materialName || '').localeCompare(
+        String(b.materialName || '')
+      );
+    });
+  }
+
+  return next;
+}
+
 export function getSiteLogs(siteId: string): DailyLogRecord[] {
   const list = readJson<DailyLogRecord[]>(STORAGE_KEYS.LOGS_PREFIX + siteId, []);
   return Array.isArray(list) ? list : [];
 }
 
 export function saveSiteLogs(siteId: string, logs: DailyLogRecord[]): void {
-  writeJson(STORAGE_KEYS.LOGS_PREFIX + siteId, logs);
+  const key = STORAGE_KEYS.LOGS_PREFIX + siteId;
+  const saved = writeJson(key, logs);
+  if (!saved && Array.isArray(logs)) {
+    // If embedded base64 photos exceed ~5MB localStorage quota, keep full logs in IndexedDB
+    // and store slim metadata copy in localStorage so Materials/Machinery/Milestones never fail quota
+    const slimLogs = logs.map((l) => ({ ...l, images: [] }));
+    writeJson(key, slimLogs);
+  }
+  void writeIdbStoreValue(OFFLINE_SITE_DATA_STORE, key, logs);
+}
+
+export async function getSiteLogsOffline(
+  siteId: string
+): Promise<DailyLogRecord[]> {
+  const key = STORAGE_KEYS.LOGS_PREFIX + siteId;
+  const idbList = await readIdbStoreValue<DailyLogRecord[]>(
+    OFFLINE_SITE_DATA_STORE,
+    key
+  );
+  if (Array.isArray(idbList) && idbList.length > 0) {
+    return idbList;
+  }
+  return getSiteLogs(siteId);
 }
 
 export function getSiteMachinery(siteId: string): MachineryRecord[] {
@@ -496,7 +935,23 @@ export function saveSiteMachinery(
   siteId: string,
   machinery: MachineryRecord[]
 ): void {
-  writeJson(STORAGE_KEYS.MACHINERY_PREFIX + siteId, machinery);
+  const key = STORAGE_KEYS.MACHINERY_PREFIX + siteId;
+  writeJson(key, machinery);
+  void writeIdbStoreValue(OFFLINE_SITE_DATA_STORE, key, machinery);
+}
+
+export async function getSiteMachineryOffline(
+  siteId: string
+): Promise<MachineryRecord[]> {
+  const key = STORAGE_KEYS.MACHINERY_PREFIX + siteId;
+  const idbList = await readIdbStoreValue<MachineryRecord[]>(
+    OFFLINE_SITE_DATA_STORE,
+    key
+  );
+  if (Array.isArray(idbList) && idbList.length > 0) {
+    return idbList;
+  }
+  return getSiteMachinery(siteId);
 }
 
 export function getSiteMilestones(siteId: string): MilestoneRecord[] {
@@ -511,7 +966,23 @@ export function saveSiteMilestones(
   siteId: string,
   milestones: MilestoneRecord[]
 ): void {
-  writeJson(STORAGE_KEYS.MILESTONES_PREFIX + siteId, milestones);
+  const key = STORAGE_KEYS.MILESTONES_PREFIX + siteId;
+  writeJson(key, milestones);
+  void writeIdbStoreValue(OFFLINE_SITE_DATA_STORE, key, milestones);
+}
+
+export async function getSiteMilestonesOffline(
+  siteId: string
+): Promise<MilestoneRecord[]> {
+  const key = STORAGE_KEYS.MILESTONES_PREFIX + siteId;
+  const idbList = await readIdbStoreValue<MilestoneRecord[]>(
+    OFFLINE_SITE_DATA_STORE,
+    key
+  );
+  if (Array.isArray(idbList) && idbList.length > 0) {
+    return idbList;
+  }
+  return getSiteMilestones(siteId);
 }
 
 export function getSiteMaterials(siteId: string): MaterialEntry[] {
@@ -526,7 +997,23 @@ export function saveSiteMaterials(
   siteId: string,
   materials: MaterialEntry[]
 ): void {
-  writeJson(STORAGE_KEYS.MATERIALS_PREFIX + siteId, materials);
+  const key = STORAGE_KEYS.MATERIALS_PREFIX + siteId;
+  writeJson(key, materials);
+  void writeIdbStoreValue(OFFLINE_SITE_DATA_STORE, key, materials);
+}
+
+export async function getSiteMaterialsOffline(
+  siteId: string
+): Promise<MaterialEntry[]> {
+  const key = STORAGE_KEYS.MATERIALS_PREFIX + siteId;
+  const idbList = await readIdbStoreValue<MaterialEntry[]>(
+    OFFLINE_SITE_DATA_STORE,
+    key
+  );
+  if (Array.isArray(idbList) && idbList.length > 0) {
+    return idbList;
+  }
+  return getSiteMaterials(siteId);
 }
 
 export function getDailyDraft(siteId: string): DailyDraftPayload | null {

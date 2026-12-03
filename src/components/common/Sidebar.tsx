@@ -97,7 +97,7 @@ export const Sidebar: React.FC = React.memo(() => {
           </span>
         </div>
         <div className="sidebar-footnote">
-          ASSOCIATE ENGINEERS <span>FIELD OPERATIONS SUITE</span>
+          ASSOCIATE ENGINEERS <span>PROJECT EXECUTION &amp; CONTROL HUB</span>
         </div>
       </div>
     </aside>
