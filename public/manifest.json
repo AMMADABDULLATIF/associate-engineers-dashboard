@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "ASSOCIATE ENGINEERS - Project Execution & Control Hub",
-  "short_name": "AE Control Hub",
+  "name": "ASSOCIATE ENGINEERS",
+  "short_name": "AE Site Hub",
   "description": "Project Execution & Control Hub — Daily site logs, machinery & fuel tracking, milestones, analytics, and site store management.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#030712",
-  "theme_color": "#030712",
+  "background_color": "#fdf6f3",
+  "theme_color": "#ef6441",
   "icons": [
     {
       "src": "/pwa-192x192.png",

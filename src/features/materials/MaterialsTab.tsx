@@ -119,33 +119,42 @@ export const MaterialsTab: React.FC = () => {
   const hasLowAlerts = kpis.lowStockItems.length > 0;
 
   return (
-    <div id="tab-content-materials" className="space-y-6">
-      <div id="materials-main-view" className="space-y-6">
+    <div id="tab-content-materials" className="space-y-5">
+      <div id="materials-main-view" className="space-y-5">
         {/* Hero Header & KPI Overview */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl relative overflow-hidden">
-          <div id="mat-hero-header">
-            <div id="mat-hero-brand">
-              <div id="mat-hero-badge">
-                <i className="fa-solid fa-boxes-stacked text-amber-400 ae-icon-polished" />
+        <div className="ae-flow-card p-5 sm:p-6">
+          <div
+            id="mat-hero-header"
+            className="flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+          >
+            <div id="mat-hero-brand" className="flex items-center gap-3.5 min-w-0">
+              <div
+                id="mat-hero-badge"
+                className="w-11 h-11 rounded-full bg-[var(--ae-coral-soft)] text-[var(--ae-coral)] flex items-center justify-center shrink-0"
+              >
+                <i className="fa-solid fa-boxes-stacked text-base ae-icon-polished" />
               </div>
               <div className="min-w-0">
-                <h3 className="font-bold text-white text-lg sm:text-xl">
+                <h3 className="font-bold text-[var(--ae-text)] text-base sm:text-lg leading-snug">
                   Site Store &amp; Materials Management
                 </h3>
-                <p className="text-xs text-slate-400 mt-1">
+                <p className="text-xs text-[var(--ae-text-muted)] mt-0.5">
                   Manage site inventory, inward deliveries, site usage, and live
                   stock balances
                 </p>
               </div>
             </div>
 
-            <div id="mat-hero-actions">
+            <div
+              id="mat-hero-actions"
+              className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5 shrink-0"
+            >
               <button
                 type="button"
                 onClick={() => openEditor(null, 'main')}
-                className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl shadow-lg transition inline-flex items-center justify-center text-xs"
+                className="ae-btn-ink w-full sm:w-auto"
               >
-                <i className="fa-solid fa-plus text-slate-950 ae-icon-polished" />
+                <i className="fa-solid fa-plus ae-icon-polished" />
                 <span>Add Material</span>
               </button>
               <button
@@ -154,85 +163,96 @@ export const MaterialsTab: React.FC = () => {
                   setSubView('balance');
                   window.scrollTo({ top: 0, behavior: 'auto' });
                 }}
-                className="bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 font-semibold rounded-xl transition inline-flex items-center justify-center text-xs"
+                className="ae-btn-white w-full sm:w-auto"
               >
-                <i className="fa-solid fa-table-list text-amber-400 ae-icon-polished" />
+                <i className="fa-solid fa-table-list text-[var(--ae-coral)] ae-icon-polished" />
                 <span>Balance Sheet</span>
               </button>
             </div>
           </div>
 
           {/* 4 Stock Summary Metrics Cards */}
-          <div id="mat-kpi-grid">
-            <div className="rounded-xl">
-              <div className="text-xs text-slate-400 font-medium">
+          <div
+            id="mat-kpi-grid"
+            className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5"
+          >
+            <div className="ae-sub-card p-4 flex flex-col justify-between">
+              <div className="text-xs text-[var(--ae-text-muted)] font-medium">
                 Total Materials
               </div>
               <div
                 id="mat-stat-total-types"
-                className="text-2xl font-bold text-white"
+                className="text-2xl font-bold text-[var(--ae-text)] mt-1 tabular-nums"
               >
                 {kpis.uniqueTypes}
               </div>
-              <div className="text-[10px] text-slate-500 uppercase tracking-wider">
+              <div className="text-[11px] text-[var(--ae-text-muted)] font-medium">
                 Unique types
               </div>
             </div>
 
-            <div className="rounded-xl">
-              <div className="text-xs text-slate-400 font-medium">
-                Total Received (+In)
+            <div className="ae-sub-card p-4 flex flex-col justify-between">
+              <div className="text-xs text-[var(--ae-text-muted)] font-medium">
+                Total Received
               </div>
               <div
                 id="mat-stat-total-received"
-                className="text-2xl font-bold text-emerald-400"
+                className="text-2xl font-bold text-[var(--ae-mint)] mt-1 tabular-nums"
               >
                 {kpis.totalReceived}
               </div>
-              <div className="text-[10px] text-slate-500 uppercase tracking-wider">
-                Incoming qty
+              <div className="text-[11px] text-[var(--ae-mint)] font-medium">
+                Incoming qty (+In)
               </div>
             </div>
 
-            <div className="rounded-xl">
-              <div className="text-xs text-slate-400 font-medium">
-                Total Used (-Out)
+            <div className="ae-sub-card p-4 flex flex-col justify-between">
+              <div className="text-xs text-[var(--ae-text-muted)] font-medium">
+                Total Used
               </div>
               <div
                 id="mat-stat-total-used"
-                className="text-2xl font-bold text-amber-400"
+                className="text-2xl font-bold text-[var(--ae-coral-text)] mt-1 tabular-nums"
               >
                 {kpis.totalUsed}
               </div>
-              <div className="text-[10px] text-slate-500 uppercase tracking-wider">
-                Site consumption
+              <div className="text-[11px] text-[var(--ae-coral-text)] font-medium">
+                Site usage (-Out)
               </div>
             </div>
 
             <div
               id="mat-stat-alert-card"
-              className={`rounded-xl ${hasLowAlerts ? 'is-critical' : ''}`}
+              className={`ae-sub-card p-4 flex flex-col justify-between ${
+                hasLowAlerts
+                  ? '!bg-[var(--ae-rose-soft)] !border-[rgba(225,29,72,0.24)] dark:!bg-[#201d3b] dark:!border-[rgba(167,139,250,0.34)]'
+                  : ''
+              }`}
             >
-              <div className="text-xs text-slate-400 font-medium">
+              <div className="text-xs text-[var(--ae-text-muted)] font-medium">
                 Low Stock Alerts
               </div>
               <div
                 id="mat-stat-low-alerts"
-                className={`text-2xl font-bold ${
-                  hasLowAlerts ? 'text-rose-400' : 'text-slate-100'
+                className={`text-2xl font-bold mt-1 tabular-nums ${
+                  hasLowAlerts
+                    ? 'text-[var(--ae-rose)] dark:text-[#a5b4fc]'
+                    : 'text-[var(--ae-text)]'
                 }`}
               >
                 {kpis.lowStockItems.length}
               </div>
               <div
                 id="mat-stat-alert-sub"
-                className={`text-[10px] uppercase tracking-wider ${
-                  hasLowAlerts ? 'text-rose-300' : 'text-emerald-400'
+                className={`text-[11px] font-medium ${
+                  hasLowAlerts
+                    ? 'text-[var(--ae-rose)] dark:text-[#cbd5e1]'
+                    : 'text-[var(--ae-mint)]'
                 }`}
               >
                 {hasLowAlerts
                   ? `${kpis.lowStockItems.length} item(s) below limit`
-                  : 'All stock levels safe'}
+                  : 'All stock safe'}
               </div>
             </div>
           </div>
@@ -242,40 +262,40 @@ export const MaterialsTab: React.FC = () => {
         {hasLowAlerts && (
           <div
             id="mat-low-stock-banner"
-            className="bg-rose-950/70 border border-rose-800/80 rounded-2xl shadow-lg text-rose-200"
+            className="ae-flow-card p-5 !bg-[var(--ae-rose-soft)] !border-[rgba(225,29,72,0.22)] dark:!bg-[#171928] dark:!border-[rgba(167,139,250,0.28)]"
           >
-            <div className="flex items-start gap-3">
-              <div className="p-2.5 bg-rose-900/60 rounded-xl text-rose-400 flex-shrink-0 text-base">
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-full bg-[var(--ae-surface-solid)] text-[var(--ae-rose)] dark:!bg-[rgba(167,139,250,0.16)] dark:!text-[#e0e7ff] flex items-center justify-center shrink-0">
                 <i className="fa-solid fa-triangle-exclamation ae-icon-polished" />
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h4 className="font-bold text-rose-200 text-sm">
+                  <h4 className="font-bold text-[var(--ae-rose)] dark:text-[#f4f4f5] text-sm sm:text-base">
                     Critical Low Stock Warning
                   </h4>
                   <span
                     id="mat-low-stock-count-badge"
-                    className="px-2.5 py-0.5 rounded-full text-[10px] bg-rose-600 text-white font-bold"
+                    className="ae-tag !bg-[var(--ae-rose)] !text-white dark:!bg-[rgba(167,139,250,0.18)] dark:!text-[#f4f4f5] dark:border dark:border-[rgba(196,181,253,0.24)]"
                   >
                     {kpis.lowStockItems.length}{' '}
                     {kpis.lowStockItems.length === 1 ? 'Item' : 'Items'}
                   </span>
                 </div>
-                <p className="text-xs text-rose-300/90 mt-1">
+                <p className="text-xs text-[var(--ae-text-muted)] dark:text-[#ff8a6b] mt-1">
                   The following construction materials have dropped below their
                   minimum safety alert limit:
                 </p>
                 <div
                   id="mat-low-stock-chips"
-                  className="flex flex-wrap gap-2 mt-2"
+                  className="flex flex-wrap gap-2 mt-2.5"
                 >
                   {kpis.lowStockItems.map((item) => (
                     <span
                       key={item.key}
-                      className="px-3 py-1 rounded-full bg-rose-900/60 border border-rose-700/70 text-[11px] font-semibold text-rose-100"
+                      className="px-3 py-1.5 rounded-lg bg-[var(--ae-surface-solid)] border border-[rgba(225,29,72,0.2)] text-[11.5px] font-semibold text-[var(--ae-rose)] dark:!bg-[#1d1c36] dark:!border-[rgba(167,139,250,0.42)] dark:!text-[#f4f4f5]"
                     >
                       {item.materialName}:{' '}
-                      <strong>
+                      <strong className="tabular-nums">
                         {item.currentBalance} {item.unit}
                       </strong>{' '}
                       (Min: {item.minAlertLimit})
@@ -287,38 +307,50 @@ export const MaterialsTab: React.FC = () => {
           </div>
         )}
 
-        {/* Recent Material Log Entries */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl">
-          <div id="mat-recent-header">
+        {/* Recent Material Log Entries — List View */}
+        <div className="ae-flow-card p-5 sm:p-6">
+          <div
+            id="mat-recent-header"
+            className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 mb-5 border-b border-[var(--ae-border)]"
+          >
             <div>
-              <h3 className="font-bold text-amber-400 text-sm sm:text-base flex items-center gap-2">
-                <i className="fa-solid fa-clock-rotate-left text-white ae-icon-polished" />
-                Recent Material Log Entries
+              <h3 className="font-bold text-[var(--ae-text)] text-base flex items-center gap-2">
+                <span>Recent Material Log Entries</span>
+                <span className="ae-count-badge">
+                  {filteredMaterials.length}
+                </span>
               </h3>
-              <p className="text-xs text-slate-400 mt-1">
+              <p className="text-xs text-[var(--ae-text-muted)] mt-0.5">
                 Latest site store deliveries, consumption records, and balance
                 snapshots
               </p>
             </div>
 
-            <div id="mat-recent-controls">
-              <div className="ae-search-wrap">
+            <div
+              id="mat-recent-controls"
+              className="flex flex-col sm:flex-row sm:items-center gap-2.5 shrink-0"
+            >
+              <div className="ae-search-wrap sm:w-52 shrink-0">
                 <i className="fa-solid fa-magnifying-glass ae-icon-polished" />
                 <input
                   type="text"
                   id="mat-search-input"
-                  placeholder="Search"
+                  placeholder="Search..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="ae-search-input w-full bg-slate-800 border border-slate-700 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-amber-500"
+                  className="ae-search-input"
                 />
               </div>
-              <div id="mat-filter-pair">
+
+              <div
+                id="mat-filter-pair"
+                className="flex items-center gap-2 shrink-0"
+              >
                 <select
                   id="mat-category-filter"
                   value={categoryFilter}
                   onChange={(e) => setCategoryFilter(e.target.value)}
-                  className="bg-slate-800 border border-slate-700 rounded-xl px-3 text-xs text-slate-200 focus:outline-none focus:border-amber-500 truncate"
+                  className="ae-input !min-h-[38px] !h-[38px] !py-0 !rounded-full !text-xs w-full sm:w-48 shrink-0"
                 >
                   <option value="">All Categories</option>
                   {SITE_STORAGE_CATEGORIES.map((cat) => (
@@ -327,138 +359,218 @@ export const MaterialsTab: React.FC = () => {
                     </option>
                   ))}
                 </select>
-                <button
-                  type="button"
-                  id="mat-full-balance-btn"
-                  onClick={() => {
-                    setSubView('balance');
-                    window.scrollTo({ top: 0, behavior: 'auto' });
-                  }}
-                  className="bg-slate-800 hover:bg-slate-700 text-amber-400 border border-slate-700 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
-                >
-                  <span className="truncate">Full Balance Sheet</span>
-                  <i className="fa-solid fa-arrow-right ae-icon-polished shrink-0" />
-                </button>
               </div>
             </div>
           </div>
 
           <div id="materials-recent-list">
             {paginatedItems.length === 0 ? (
-              <div className="mat-empty-card col-span-full py-10 text-center text-slate-400">
-                <i className="fa-solid fa-boxes-stacked text-4xl mb-3 text-slate-600 ae-icon-polished" />
-                <p className="font-medium text-sm">
+              <div className="ae-sub-card py-10 px-4 text-center text-[var(--ae-text-muted)]">
+                <i className="fa-solid fa-boxes-stacked text-3xl mb-3 opacity-60 ae-icon-polished" />
+                <p className="font-semibold text-sm text-[var(--ae-text)]">
                   {materials.length === 0
                     ? 'No material entries recorded yet.'
                     : 'No material entries match your search or category filter.'}
                 </p>
-                <p className="text-xs text-slate-500 mt-1">
+                <p className="text-xs mt-1">
                   {materials.length === 0
                     ? 'Click "Add Material" above to record your first delivery or usage.'
                     : 'Try clearing the search query or selecting All Categories.'}
                 </p>
               </div>
             ) : (
-              paginatedItems.map((m) => {
-                const opening = Number(m.openingStock) || 0;
-                const received = Number(m.receivedQty) || 0;
-                const used = Number(m.usedQty) || 0;
-                const bal =
-                  m.balance !== undefined
-                    ? Number(m.balance) || 0
-                    : Math.round((opening + received - used) * 100) / 100;
-                const minLimit = Number(m.minAlertLimit) || 0;
-                const isLow = minLimit > 0 && bal < minLimit;
+              <>
+                {/* Desktop List Table */}
+                <div className="ae-table-wrap custom-scrollbar hidden md:block">
+                  <table className="ae-table min-w-[780px]">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Material Name</th>
+                        <th>Category</th>
+                        <th className="text-right">Opening</th>
+                        <th className="text-right !text-[var(--ae-mint)]">
+                          In (+Rec)
+                        </th>
+                        <th className="text-right !text-[var(--ae-coral-text)]">
+                          Out (-Used)
+                        </th>
+                        <th className="text-right">Balance</th>
+                        <th>Supplier</th>
+                        <th className="text-center">Status</th>
+                        <th className="text-center">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {paginatedItems.map((m) => {
+                        const opening = Number(m.openingStock) || 0;
+                        const received = Number(m.receivedQty) || 0;
+                        const used = Number(m.usedQty) || 0;
+                        const bal =
+                          m.balance !== undefined
+                            ? Number(m.balance) || 0
+                            : Math.round((opening + received - used) * 100) /
+                              100;
+                        const minLimit = Number(m.minAlertLimit) || 0;
+                        const isLow = minLimit > 0 && bal < minLimit;
 
-                return (
-                  <div key={m.id} className="mat-entry-card">
-                    <div className="mat-entry-head">
-                      <div className="mat-entry-title-wrap">
-                        <h4 className="mat-entry-title">{m.materialName}</h4>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11px] text-slate-400">
-                          <span>{m.date}</span>
-                          <span className="ae-cat-tag">
-                            {m.category || 'General'}
+                        return (
+                          <tr key={m.id}>
+                            <td className="whitespace-nowrap tabular-nums text-[var(--ae-text-muted)]">
+                              {m.date}
+                            </td>
+                            <td className="font-semibold text-[var(--ae-text)]">
+                              <div>{m.materialName}</div>
+                              {m.note && (
+                                <div className="text-[11px] text-[var(--ae-text-muted)] italic font-normal mt-0.5">
+                                  {m.note}
+                                </div>
+                              )}
+                            </td>
+                            <td className="whitespace-nowrap">
+                              <span className="ae-tag ae-tag-lavender-soft">
+                                {m.category || 'General'}
+                              </span>
+                            </td>
+                            <td className="text-right tabular-nums">
+                              {opening}
+                            </td>
+                            <td className="text-right font-semibold text-[var(--ae-mint)] tabular-nums">
+                              +{received}
+                            </td>
+                            <td className="text-right font-semibold text-[var(--ae-coral-text)] tabular-nums">
+                              -{used}
+                            </td>
+                            <td className="text-right font-bold text-[var(--ae-text)] tabular-nums whitespace-nowrap">
+                              {bal} {m.unit || 'Units'}
+                            </td>
+                            <td className="text-[var(--ae-text-muted)]">
+                              {m.supplier || 'N/A'}
+                            </td>
+                            <td className="text-center">
+                              {isLow ? (
+                                <span className="ae-tag ae-tag-rose">
+                                  Low (&lt; {minLimit})
+                                </span>
+                              ) : (
+                                <span className="ae-tag ae-tag-mint">
+                                  In Stock
+                                </span>
+                              )}
+                            </td>
+                            <td className="text-center">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditor(m, 'main')}
+                                  className="ae-icon-circle-btn ae-btn-edit !w-8 !h-8"
+                                  title="Edit Material"
+                                >
+                                  <i className="fa-solid fa-pen-to-square text-xs ae-icon-polished" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteMaterialEntry(m.id)}
+                                  className="ae-icon-circle-btn ae-btn-delete !w-8 !h-8 hover:!text-[var(--ae-rose)]"
+                                  title="Delete Material"
+                                >
+                                  <i className="fa-solid fa-trash-can text-xs ae-icon-polished" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Compact List View */}
+                <div className="md:hidden rounded-2xl border border-[var(--ae-border)] bg-[var(--ae-surface-solid)] divide-y divide-[var(--ae-border)] overflow-hidden">
+                  {paginatedItems.map((m) => {
+                    const opening = Number(m.openingStock) || 0;
+                    const received = Number(m.receivedQty) || 0;
+                    const used = Number(m.usedQty) || 0;
+                    const bal =
+                      m.balance !== undefined
+                        ? Number(m.balance) || 0
+                        : Math.round((opening + received - used) * 100) / 100;
+                    const minLimit = Number(m.minAlertLimit) || 0;
+                    const isLow = minLimit > 0 && bal < minLimit;
+
+                    return (
+                      <div key={m.id} className="p-3.5 space-y-2">
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <h4 className="font-bold text-[var(--ae-text)] text-sm truncate">
+                              {m.materialName}
+                            </h4>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px]">
+                              <span className="text-[var(--ae-text-muted)] tabular-nums">
+                                {m.date}
+                              </span>
+                              <span className="ae-tag ae-tag-lavender-soft">
+                                {m.category || 'General'}
+                              </span>
+                              {isLow ? (
+                                <span className="ae-tag ae-tag-rose">
+                                  Low (&lt; {minLimit})
+                                </span>
+                              ) : (
+                                <span className="ae-tag ae-tag-mint">
+                                  In Stock
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openEditor(m, 'main')}
+                              className="ae-icon-circle-btn ae-btn-edit !w-8 !h-8"
+                              title="Edit Material"
+                            >
+                              <i className="fa-solid fa-pen-to-square text-xs ae-icon-polished" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteMaterialEntry(m.id)}
+                              className="ae-icon-circle-btn ae-btn-delete !w-8 !h-8 hover:!text-[var(--ae-rose)]"
+                              title="Delete Material"
+                            >
+                              <i className="fa-solid fa-trash-can text-xs ae-icon-polished" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
+                          <span className="text-[var(--ae-text-muted)]">
+                            Open: <strong className="text-[var(--ae-text)]">{opening}</strong>
                           </span>
-                          {isLow ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-950/80 text-rose-300 border border-rose-700/60">
-                              Low (&lt; {minLimit})
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-950/70 text-emerald-300 border border-emerald-700/50">
-                              In Stock
-                            </span>
-                          )}
+                          <span className="text-[var(--ae-mint)] font-semibold">
+                            +{received} In
+                          </span>
+                          <span className="text-[var(--ae-coral-text)] font-semibold">
+                            -{used} Out
+                          </span>
+                          <span className="font-bold text-[var(--ae-text)] ml-auto">
+                            Bal: {bal} {m.unit || 'Units'}
+                          </span>
+                        </div>
+
+                        <div className="text-[11px] text-[var(--ae-text-muted)]">
+                          Supplier:{' '}
+                          <strong className="text-[var(--ae-text)] font-medium">
+                            {m.supplier || 'N/A'}
+                          </strong>
+                          {m.note ? ` · ${m.note}` : ''}
                         </div>
                       </div>
-
-                      <div className="mat-entry-actions">
-                        <button
-                          type="button"
-                          onClick={() => openEditor(m, 'main')}
-                          className="ae-btn-edit text-amber-400 hover:text-amber-300 transition"
-                          title="Edit Material"
-                        >
-                          <i className="fa-solid fa-pen-to-square text-xs ae-icon-polished" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => deleteMaterialEntry(m.id)}
-                          className="ae-btn-delete text-rose-400 hover:text-rose-300 transition"
-                          title="Delete Material"
-                        >
-                          <i className="fa-solid fa-trash-can text-xs ae-icon-polished" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="mat-stat-strip">
-                      <div>
-                        <span className="text-[10px] text-slate-500 uppercase tracking-wider block">
-                          Opening
-                        </span>
-                        <span className="text-xs font-bold text-slate-200">
-                          {opening}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-slate-500 uppercase tracking-wider block">
-                          In (+Rec)
-                        </span>
-                        <span className="text-xs font-bold text-emerald-400">
-                          +{received}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-slate-500 uppercase tracking-wider block">
-                          Out (-Used)
-                        </span>
-                        <span className="text-xs font-bold text-amber-400">
-                          -{used}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-slate-500 uppercase tracking-wider block">
-                          Balance
-                        </span>
-                        <span className="text-xs font-bold text-white">
-                          {bal} {m.unit || 'Units'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="mat-entry-footer">
-                      <div>
-                        Supplier:{' '}
-                        <strong className="text-slate-200">
-                          {m.supplier || 'N/A'}
-                        </strong>
-                      </div>
-                      {m.note && <p className="mat-entry-note">{m.note}</p>}
-                    </div>
-                  </div>
-                );
-              })
+                    );
+                  })}
+                </div>
+              </>
             )}
           </div>
 

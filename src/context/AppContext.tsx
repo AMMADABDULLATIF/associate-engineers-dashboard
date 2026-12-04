@@ -500,7 +500,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     if (metaTheme) {
       metaTheme.setAttribute(
         'content',
-        theme === 'light' ? '#f3f6fb' : '#030712'
+        theme === 'light' ? '#fdf5f1' : '#111114'
       );
     }
   }, [theme]);
@@ -960,7 +960,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     };
     const onAppInstalled = () => {
       setDeferredInstallPrompt(null);
-      showToast('ASSOCIATE LOG app installed successfully!');
+      showToast('ASSOCIATE ENGINEERS app installed successfully!');
     };
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onAppInstalled);

@@ -1,5 +1,5 @@
 /* ASSOCIATE ENGINEERS PWA Service Worker — Offline Shell & Static Asset Cache (Never Caches Firebase/Google Auth APIs) */
-const CACHE_NAME = 'associate-engineers-v58';
+const CACHE_NAME = 'associate-engineers-v60';
 
 const PRECACHE_ASSETS = [
   '/',
@@ -7,6 +7,8 @@ const PRECACHE_ASSETS = [
   '/manifest.json',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
+  '/pwa-maskable-512x512.png',
+  '/apple-touch-icon.png',
   'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css',
   'https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js',
   'https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js',
@@ -129,6 +131,26 @@ self.addEventListener('fetch', event => {
           '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ASSOCIATE ENGINEERS</title></head><body style="background:#030712;color:#f8fafc;font:16px sans-serif;padding:24px"><h2>ASSOCIATE ENGINEERS</h2><p>Please connect to the internet once to complete offline setup.</p></body></html>',
           { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
         );
+      })()
+    );
+    return;
+  }
+
+  // 1b. Web App Manifest: Network-first so splash screen name/icons always update cleanly
+  if (url.origin === self.location.origin && url.pathname === '/manifest.json') {
+    event.respondWith(
+      (async () => {
+        try {
+          const networkResponse = await fetch(request, { cache: 'no-cache' });
+          if (networkResponse && networkResponse.ok) {
+            const cache = await caches.open(CACHE_NAME);
+            cache.put(request, networkResponse.clone()).catch(() => {});
+            return networkResponse;
+          }
+        } catch (_) {
+          // Offline fallback to cached manifest
+        }
+        return (await caches.match(request)) || Response.error();
       })()
     );
     return;

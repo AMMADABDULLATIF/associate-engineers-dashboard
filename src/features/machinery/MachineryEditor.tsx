@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { DateInput } from '../../components/common/DateInput';
 import { useApp } from '../../context/AppContext';
 import { getLocalTodayDate } from '../../services/storage';
 import type { MachineryRecord } from '../../types';
@@ -49,7 +50,7 @@ export const MachineryEditor: React.FC<MachineryEditorProps> = ({
 
   useEffect(() => {
     setPageHeaderOverride({
-      crumb: 'MACHINERY WORKSPACE',
+      crumb: 'Plant & Machinery',
       title: isEditing ? 'Edit Machinery Entry' : 'Add Machinery Entry',
       subtitle: isEditing
         ? 'Update equipment hours, fuel consumption, or operator notes.'
@@ -86,27 +87,32 @@ export const MachineryEditor: React.FC<MachineryEditorProps> = ({
   return (
     <section
       id="machinery-edit-screen"
-      className="ae-milestone-editor space-y-6"
+      className="space-y-5"
       aria-labelledby="machinery-editor-title"
     >
-      <div className="ae-editor-topbar">
-        <button type="button" onClick={onClose} className="ae-editor-back">
-          <i className="fa-solid fa-arrow-left ae-icon-polished" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button type="button" onClick={onClose} className="ae-btn-white">
+          <i className="fa-solid fa-arrow-left text-[var(--ae-coral)] ae-icon-polished" />
           <span>Back to Plant &amp; Machinery</span>
         </button>
-        <span className="ae-editor-kicker">PLANT &amp; MACHINERY</span>
+        <span className="ae-tag ae-tag-coral-soft">PLANT &amp; MACHINERY</span>
       </div>
 
-      <div className="ae-editor-hero">
-        <div className="ae-editor-icon">
-          <i className="fa-solid fa-truck-monster ae-icon-polished" />
+      <div className="ae-flow-card p-5 sm:p-6 flex items-center gap-4">
+        <div className="w-12 h-12 rounded-full bg-[var(--ae-coral-soft)] text-[var(--ae-coral)] flex items-center justify-center shrink-0">
+          <i className="fa-solid fa-truck-monster text-lg ae-icon-polished" />
         </div>
-        <div>
-          <p className="ae-editor-eyebrow">MACHINERY WORKSPACE</p>
-          <h2 id="machinery-editor-title">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold text-[var(--ae-coral-text)] uppercase tracking-wider">
+            Machinery Workspace
+          </p>
+          <h2
+            id="machinery-editor-title"
+            className="text-lg sm:text-xl font-bold text-[var(--ae-text)] mt-0.5"
+          >
             {isEditing ? 'Edit Machinery Entry' : 'Add Machinery Entry'}
           </h2>
-          <p className="ae-editor-description">
+          <p className="text-xs text-[var(--ae-text-muted)] mt-0.5">
             Record heavy equipment runtime hours, diesel or fuel consumption,
             and operator notes.
           </p>
@@ -116,60 +122,71 @@ export const MachineryEditor: React.FC<MachineryEditorProps> = ({
       <form
         id="machinery-form"
         onSubmit={handleSubmit}
-        className="ae-editor-form"
+        className="ae-flow-card p-5 sm:p-6 space-y-5"
       >
-        <div className="ae-editor-section-title">
-          <span>01</span>
+        <div className="flex items-center gap-3 pb-3 border-b border-[var(--ae-border)]">
+          <span className="ae-count-badge !w-7 !h-7">01</span>
           <div>
-            <h3>Equipment &amp; Fuel Details</h3>
-            <p>
+            <h3 className="text-sm sm:text-base font-bold text-[var(--ae-text)]">
+              Equipment &amp; Fuel Details
+            </h3>
+            <p className="text-xs text-[var(--ae-text-muted)]">
               Select equipment type, working date, operating hours, and fuel
               usage.
             </p>
           </div>
         </div>
 
-        <div className="mat-chip-row">
-          <span className="text-[10px] text-slate-400 uppercase tracking-wider w-full font-semibold">
+        <div className="space-y-2">
+          <span className="text-[11px] font-semibold text-[var(--ae-text-muted)] block">
             Quick equipment suggestions (click to fill):
           </span>
-          {EQUIPMENT_CHIPS.map((eq) => (
-            <button
-              key={eq}
-              type="button"
-              onClick={() => setName(eq)}
-              className="bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] px-3 py-1.5 rounded-full border border-slate-700 transition"
-            >
-              {eq}
-            </button>
-          ))}
+          <div className="flex flex-wrap gap-2">
+            {EQUIPMENT_CHIPS.map((eq) => {
+              const active = name.trim().toLowerCase() === eq.toLowerCase();
+              return (
+                <button
+                  key={eq}
+                  type="button"
+                  onClick={() => setName(eq)}
+                  className={
+                    active
+                      ? 'ae-btn-coral !min-h-[32px] !px-3.5 text-xs'
+                      : 'ae-btn-white !min-h-[32px] !px-3.5 text-xs'
+                  }
+                >
+                  {eq}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
           <div>
-            <label htmlFor="mach-date">
+            <label htmlFor="mach-date" className="ae-field-label justify-between">
               <span>
-                Date <b>*</b>
+                Date <span className="text-[var(--ae-rose)]">*</span>
               </span>
-              <span className="text-[10px] text-amber-400 font-semibold">
+              <span className="ae-tag ae-tag-coral-soft !py-0.5 !px-2 text-[10px]">
                 Required
               </span>
             </label>
-            <input
-              type="date"
+            <DateInput
               id="mach-date"
               required
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={setDate}
+              className="ae-input"
             />
           </div>
 
           <div>
-            <label htmlFor="mach-name">
+            <label htmlFor="mach-name" className="ae-field-label justify-between">
               <span>
-                Equipment Name / Type <b>*</b>
+                Equipment Name / Type <span className="text-[var(--ae-rose)]">*</span>
               </span>
-              <span className="text-[10px] text-amber-400 font-semibold">
+              <span className="ae-tag ae-tag-coral-soft !py-0.5 !px-2 text-[10px]">
                 Required
               </span>
             </label>
@@ -182,6 +199,7 @@ export const MachineryEditor: React.FC<MachineryEditorProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Excavator / Crane / Concrete Mixer / Generator"
+              className="ae-input"
             />
             <datalist id="machinery-suggestions">
               {EQUIPMENT_DATALIST.map((eq) => (
@@ -191,7 +209,9 @@ export const MachineryEditor: React.FC<MachineryEditorProps> = ({
           </div>
 
           <div>
-            <label htmlFor="mach-hours">Working Hours (Hrs)</label>
+            <label htmlFor="mach-hours" className="ae-field-label">
+              Working Hours (Hrs)
+            </label>
             <input
               type="number"
               step="0.5"
@@ -200,11 +220,14 @@ export const MachineryEditor: React.FC<MachineryEditorProps> = ({
               value={hours}
               onChange={(e) => setHours(e.target.value)}
               placeholder="e.g. 8"
+              className="ae-input"
             />
           </div>
 
           <div>
-            <label htmlFor="mach-fuel">Fuel Consumed (Liters)</label>
+            <label htmlFor="mach-fuel" className="ae-field-label">
+              Fuel Consumed (Liters)
+            </label>
             <input
               type="number"
               step="0.1"
@@ -213,34 +236,40 @@ export const MachineryEditor: React.FC<MachineryEditorProps> = ({
               value={fuel}
               onChange={(e) => setFuel(e.target.value)}
               placeholder="e.g. 45"
+              className="ae-input"
             />
           </div>
 
           <div className="sm:col-span-2">
-            <label htmlFor="mach-remarks">Operator Name &amp; Remarks</label>
+            <label htmlFor="mach-remarks" className="ae-field-label">
+              Operator Name &amp; Remarks
+            </label>
             <input
               type="text"
               id="mach-remarks"
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
               placeholder="e.g. Operator Ahmed / Main foundation digging"
+              className="ae-input"
             />
           </div>
         </div>
 
-        <div className="ae-editor-footer">
-          <p>
-            <i className="fa-solid fa-cloud-arrow-up ae-icon-polished" />{' '}
-            Changes are saved to the active site&apos;s machinery log record.
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-[var(--ae-border)]">
+          <p className="text-xs text-[var(--ae-text-muted)] flex items-center gap-2">
+            <i className="fa-solid fa-cloud-arrow-up text-[var(--ae-coral)] ae-icon-polished" />
+            <span>
+              Changes are saved to the active site&apos;s machinery log record.
+            </span>
           </p>
-          <div className="ae-editor-actions">
-            <button type="button" onClick={onClose} className="ae-editor-cancel">
+          <div className="flex items-center gap-2.5 justify-end">
+            <button type="button" onClick={onClose} className="ae-btn-white">
               Cancel
             </button>
             <button
               type="submit"
               id="machinery-save-btn"
-              className="ae-editor-save"
+              className="ae-btn-ink"
             >
               <i className="fa-solid fa-check ae-icon-polished" />
               <span>{isEditing ? 'Save Changes' : 'Save Entry'}</span>

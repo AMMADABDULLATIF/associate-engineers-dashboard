@@ -69,7 +69,6 @@ export const LoginView: React.FC = () => {
   const activeRequestIdRef = useRef(0);
   const loginAbortRef = useRef<AbortController | null>(null);
 
-  // Auto-open First-Time Security Setup if online + Firebase ready + company security isn't locked yet
   useEffect(() => {
     if (
       isCloudMode &&
@@ -92,7 +91,6 @@ export const LoginView: React.FC = () => {
     mode,
   ]);
 
-  // Check if mobile Google Redirect sign-in returned an authenticated Owner
   useEffect(() => {
     if (!isCloudMode || !isOnline) return;
     let cancelled = false;
@@ -393,30 +391,35 @@ export const LoginView: React.FC = () => {
   return (
     <section
       id="login-view"
-      className="w-full max-w-md mx-auto my-4 sm:my-8 bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-2xl relative overflow-hidden"
+      className="ae-flow-card w-full max-w-[465px] mx-auto my-5 sm:my-10 p-6 sm:p-8 relative overflow-hidden"
     >
-      <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-amber-500 to-amber-600" />
+      <div
+        className="absolute top-0 left-0 right-0 h-1.5"
+        style={{
+          background: 'linear-gradient(90deg, #ef6441 0%, #a78bfa 100%)',
+        }}
+      />
 
-      <div className="text-center mb-5">
+      <div className="text-center mb-6 pt-1">
         <div
           id="login-supervisor-badge"
-          className="ae-supervisor-badge relative inline-flex items-center justify-center mb-4"
+          className="w-16 h-16 rounded-full bg-[var(--ae-coral-soft)] border border-[rgba(239,100,65,0.2)] text-[var(--ae-coral)] inline-flex items-center justify-center mb-4 shadow-sm"
         >
-          <div className="ae-badge-inner relative z-10 flex items-center justify-center">
-            <i className={`fa-solid ${badgeIcon} text-3xl ae-icon-polished`} />
-          </div>
+          <i className={`fa-solid ${badgeIcon} text-2xl ae-icon-polished`} />
         </div>
 
-        <h2 className="text-xl sm:text-2xl font-extrabold text-white">
+        <h2 className="text-xl sm:text-2xl font-bold text-[var(--ae-text)]">
           {headingTitle}
         </h2>
-        <p className="text-xs text-slate-400 mt-1">{headingSubtitle}</p>
+        <p className="text-xs sm:text-[13px] text-[var(--ae-text-muted)] mt-1.5">
+          {headingSubtitle}
+        </p>
       </div>
 
       {!isOnline && (
         <div
           id="ae-offline-login-hint"
-          className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+          className="mb-4 rounded-2xl border border-[rgba(180,83,9,0.2)] bg-[var(--ae-amber-soft)] px-3.5 py-2.5 text-xs text-[var(--ae-amber)] font-medium"
           role="status"
         >
           Offline mode: you can open previously saved sites on this device.
@@ -424,19 +427,17 @@ export const LoginView: React.FC = () => {
       )}
 
       {securityStatus.error && isOnline && (
-        <div className="mb-3 rounded-xl border border-amber-500/40 bg-amber-950/60 px-3 py-2.5 text-xs text-amber-200 flex items-start gap-2">
-          <i className="fa-solid fa-triangle-exclamation text-amber-400 mt-0.5 ae-icon-polished" />
+        <div className="mb-4 rounded-2xl border border-[rgba(180,83,9,0.25)] bg-[var(--ae-amber-soft)] px-3.5 py-3 text-xs text-[var(--ae-amber)] flex items-start gap-2.5">
+          <i className="fa-solid fa-triangle-exclamation mt-0.5 ae-icon-polished" />
           <div className="flex-1">
-            <p className="font-semibold text-amber-100">
-              Firebase Auth Connection Check
-            </p>
+            <p className="font-bold">Firebase Auth Connection Check</p>
             <p className="mt-0.5 text-[11px] leading-relaxed">
               {securityStatus.error}
             </p>
             <button
               type="button"
               onClick={() => void refreshSecurityMeta()}
-              className="mt-1.5 text-[11px] font-bold text-amber-300 underline"
+              className="mt-1.5 text-[11px] font-bold underline cursor-pointer"
             >
               Retry Connection
             </button>
@@ -445,8 +446,8 @@ export const LoginView: React.FC = () => {
       )}
 
       {infoMsg && (
-        <div className="mb-3 rounded-xl border border-cyan-500/35 bg-cyan-950/50 px-3 py-2.5 text-xs text-cyan-200 flex items-start gap-2 ae-auth-info-banner">
-          <i className="fa-solid fa-circle-info text-cyan-400 mt-0.5 ae-icon-polished" />
+        <div className="mb-4 rounded-2xl border border-[rgba(167,139,250,0.3)] bg-[var(--ae-lavender-soft)] px-3.5 py-3 text-xs text-[var(--ae-lavender-text)] flex items-start gap-2.5">
+          <i className="fa-solid fa-circle-info mt-0.5 ae-icon-polished" />
           <span>{infoMsg}</span>
         </div>
       )}
@@ -454,9 +455,9 @@ export const LoginView: React.FC = () => {
       {errorMsg && (
         <div
           id="login-error"
-          className="mb-3 text-xs text-rose-300 bg-rose-950/70 border border-rose-800/80 p-3 rounded-xl flex items-start gap-2"
+          className="mb-4 text-xs text-[var(--ae-rose)] bg-[var(--ae-rose-soft)] border border-[rgba(225,29,72,0.22)] p-3.5 rounded-2xl flex items-start gap-2.5"
         >
-          <i className="fa-solid fa-circle-exclamation text-rose-400 mt-0.5 ae-icon-polished" />
+          <i className="fa-solid fa-circle-exclamation mt-0.5 ae-icon-polished" />
           <span id="login-error-text">{errorMsg}</span>
         </div>
       )}
@@ -470,11 +471,8 @@ export const LoginView: React.FC = () => {
           className="space-y-4"
         >
           <div>
-            <label
-              htmlFor="login-site-name"
-              className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
-            >
-              <i className="fa-solid fa-location-dot text-amber-400 ae-icon-polished" />
+            <label htmlFor="login-site-name" className="ae-field-label">
+              <i className="fa-solid fa-location-dot text-[var(--ae-coral)] ae-icon-polished" />
               Construction Site Name
             </label>
             <input
@@ -488,7 +486,7 @@ export const LoginView: React.FC = () => {
               value={siteName}
               onChange={(e) => setSiteName(e.target.value)}
               placeholder="e.g. Shifa Heights"
-              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm"
+              className="ae-input"
             />
             <datalist id="existing-sites-list">
               {sitesList.map((site) => (
@@ -501,16 +499,16 @@ export const LoginView: React.FC = () => {
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <label
                 htmlFor="login-access-code"
-                className="text-xs font-semibold text-slate-300 uppercase tracking-wider flex items-center gap-1.5"
+                className="ae-field-label !mb-0"
               >
-                <i className="fa-solid fa-key text-amber-400 ae-icon-polished" />
+                <i className="fa-solid fa-key text-[var(--ae-coral)] ae-icon-polished" />
                 Site / Master Access Code
               </label>
               <button
                 type="button"
                 id="login-new-site-link"
                 onClick={openRegisterNewMode}
-                className="ae-inline-link-btn shrink-0"
+                className="text-xs font-semibold text-[var(--ae-coral-text)] hover:underline cursor-pointer shrink-0"
               >
                 New Site?
               </button>
@@ -530,7 +528,7 @@ export const LoginView: React.FC = () => {
                 value={accessCode}
                 onChange={(e) => setAccessCode(e.target.value)}
                 placeholder="Enter Site Code or Master Passcode"
-                className={`w-full bg-slate-800 border border-slate-700 rounded-xl pl-4 pr-11 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm${
+                className={`ae-input pr-11${
                   showMainCode ? '' : ' ae-masked-code'
                 }`}
               />
@@ -555,9 +553,9 @@ export const LoginView: React.FC = () => {
             type="submit"
             id="login-submit-btn"
             disabled={submitting}
-            className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-2 mt-1"
+            className="ae-btn-ink w-full !min-h-[46px] !text-[13px] mt-2"
           >
-            <i className="fa-solid fa-shield-check text-slate-950 ae-icon-polished" />
+            <i className="fa-solid fa-shield-check ae-icon-polished" />
             <span>
               {submitting ? 'Verifying...' : 'Sync & Access Dashboard'}
             </span>
@@ -572,19 +570,18 @@ export const LoginView: React.FC = () => {
           onSubmit={handleFirstTimeSetup}
           className="space-y-4"
         >
-          <div className="ae-auth-subpanel rounded-xl border border-cyan-500/25 bg-slate-800/50 p-3 text-[11px] text-slate-300 leading-relaxed">
-            Set these <strong>once as Owner</strong>. Anyone registering a new
-            site will need the <strong>Company Setup Code</strong>, while Owner
-            &amp; Project Head use the <strong>Master Passcode</strong> on any
+          <div className="ae-sub-card p-3.5 text-xs text-[var(--ae-text-muted)] leading-relaxed">
+            Set these <strong className="text-[var(--ae-text)]">once as Owner</strong>.
+            Anyone registering a new site will need the{' '}
+            <strong className="text-[var(--ae-text)]">Company Setup Code</strong>, while
+            Owner &amp; Project Head use the{' '}
+            <strong className="text-[var(--ae-text)]">Master Passcode</strong> on any
             site.
           </div>
 
           <div>
-            <label
-              htmlFor="setup-owner-email"
-              className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
-            >
-              <i className="fa-brands fa-google text-amber-400 ae-icon-polished" />
+            <label htmlFor="setup-owner-email" className="ae-field-label">
+              <i className="fa-brands fa-google text-[var(--ae-coral)] ae-icon-polished" />
               Owner Google Recovery Email
             </label>
             <input
@@ -595,16 +592,13 @@ export const LoginView: React.FC = () => {
               value={ownerEmail}
               onChange={(e) => setOwnerEmail(e.target.value)}
               placeholder="owner@gmail.com"
-              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm"
+              className="ae-input"
             />
           </div>
 
           <div>
-            <label
-              htmlFor="setup-master-code"
-              className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
-            >
-              <i className="fa-solid fa-crown text-amber-400 ae-icon-polished" />
+            <label htmlFor="setup-master-code" className="ae-field-label">
+              <i className="fa-solid fa-crown text-[var(--ae-coral)] ae-icon-polished" />
               Master Passcode (Owner &amp; Head)
             </label>
             <div className="ae-code-input-wrap relative">
@@ -623,7 +617,7 @@ export const LoginView: React.FC = () => {
                 value={masterCodeInput}
                 onChange={(e) => setMasterCodeInput(e.target.value)}
                 placeholder="Min 6 characters (keep private)"
-                className={`w-full bg-slate-800 border border-slate-700 rounded-xl pl-4 pr-11 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm${
+                className={`ae-input pr-11${
                   showSetupSecrets ? '' : ' ae-masked-code'
                 }`}
               />
@@ -643,11 +637,8 @@ export const LoginView: React.FC = () => {
           </div>
 
           <div>
-            <label
-              htmlFor="setup-company-code"
-              className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
-            >
-              <i className="fa-solid fa-building-lock text-amber-400 ae-icon-polished" />
+            <label htmlFor="setup-company-code" className="ae-field-label">
+              <i className="fa-solid fa-building-lock text-[var(--ae-coral)] ae-icon-polished" />
               Company Setup Code (New Sites)
             </label>
             <input
@@ -665,7 +656,7 @@ export const LoginView: React.FC = () => {
               value={setupCodeInput}
               onChange={(e) => setSetupCodeInput(e.target.value)}
               placeholder="Min 4 chars (share only to add a site)"
-              className={`w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm${
+              className={`ae-input${
                 showSetupSecrets ? '' : ' ae-masked-code'
               }`}
             />
@@ -675,9 +666,9 @@ export const LoginView: React.FC = () => {
             type="submit"
             id="login-submit-btn"
             disabled={submitting}
-            className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-2"
+            className="ae-btn-ink w-full !min-h-[46px] !text-[13px]"
           >
-            <i className="fa-solid fa-shield-halved text-slate-950 ae-icon-polished" />
+            <i className="fa-solid fa-shield-halved ae-icon-polished" />
             <span>
               {submitting ? 'Activating Lock...' : 'Activate Security Lock'}
             </span>
@@ -693,11 +684,8 @@ export const LoginView: React.FC = () => {
           className="space-y-4"
         >
           <div>
-            <label
-              htmlFor="reg-site-name"
-              className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
-            >
-              <i className="fa-solid fa-location-dot text-amber-400 ae-icon-polished" />
+            <label htmlFor="reg-site-name" className="ae-field-label">
+              <i className="fa-solid fa-location-dot text-[var(--ae-coral)] ae-icon-polished" />
               New Construction Site Name
             </label>
             <input
@@ -710,16 +698,13 @@ export const LoginView: React.FC = () => {
               value={regSiteName}
               onChange={(e) => setRegSiteName(e.target.value)}
               placeholder="e.g. Horizon Commercial Complex"
-              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm"
+              className="ae-input"
             />
           </div>
 
           <div>
-            <label
-              htmlFor="reg-setup-code"
-              className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
-            >
-              <i className="fa-solid fa-building-lock text-amber-400 ae-icon-polished" />
+            <label htmlFor="reg-setup-code" className="ae-field-label">
+              <i className="fa-solid fa-building-lock text-[var(--ae-coral)] ae-icon-polished" />
               Company Setup Code (or Master Code)
             </label>
             <div className="ae-code-input-wrap relative">
@@ -737,7 +722,7 @@ export const LoginView: React.FC = () => {
                 value={setupCodeInput}
                 onChange={(e) => setSetupCodeInput(e.target.value)}
                 placeholder="Ask Owner / Head for Setup Code"
-                className={`w-full bg-slate-800 border border-slate-700 rounded-xl pl-4 pr-11 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm${
+                className={`ae-input pr-11${
                   showSubCodes ? '' : ' ae-masked-code'
                 }`}
               />
@@ -757,11 +742,8 @@ export const LoginView: React.FC = () => {
           </div>
 
           <div>
-            <label
-              htmlFor="reg-site-code"
-              className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
-            >
-              <i className="fa-solid fa-key text-amber-400 ae-icon-polished" />
+            <label htmlFor="reg-site-code" className="ae-field-label">
+              <i className="fa-solid fa-key text-[var(--ae-coral)] ae-icon-polished" />
               Create Site Access Code (Min 4 Chars)
             </label>
             <input
@@ -779,9 +761,7 @@ export const LoginView: React.FC = () => {
               value={newSiteCodeInput}
               onChange={(e) => setNewSiteCodeInput(e.target.value)}
               placeholder="Used to sign in to this site daily"
-              className={`w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm${
-                showSubCodes ? '' : ' ae-masked-code'
-              }`}
+              className={`ae-input${showSubCodes ? '' : ' ae-masked-code'}`}
             />
           </div>
 
@@ -789,7 +769,7 @@ export const LoginView: React.FC = () => {
             type="submit"
             id="login-submit-btn"
             disabled={submitting}
-            className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-2"
+            className="ae-btn-ink w-full !min-h-[46px] !text-[13px]"
           >
             <span>
               {submitting
@@ -801,7 +781,7 @@ export const LoginView: React.FC = () => {
           <button
             type="button"
             onClick={backToLogin}
-            className="w-full ae-auth-secondary-btn py-2.5 px-4 rounded-xl text-xs font-semibold text-slate-300 border border-slate-700 hover:bg-slate-800 transition"
+            className="ae-btn-white w-full !min-h-[42px]"
           >
             Back to Login
           </button>
@@ -815,22 +795,19 @@ export const LoginView: React.FC = () => {
           onSubmit={handleUpgradeLegacySite}
           className="space-y-4"
         >
-          <div className="ae-auth-subpanel rounded-xl border border-emerald-500/30 bg-emerald-950/30 p-3 text-xs text-slate-200 space-y-1">
-            <div className="font-semibold text-emerald-300">
+          <div className="rounded-2xl border border-[rgba(22,163,74,0.22)] bg-[var(--ae-mint-soft)] p-3.5 text-xs space-y-1">
+            <div className="font-bold text-[var(--ae-mint)]">
               Existing Site: {pendingLegacySite.name}
             </div>
-            <div className="text-[11px] text-slate-300">
+            <div className="text-[11.5px] text-[var(--ae-text-muted)]">
               All existing daily logs, machinery, milestones &amp; store records
               remain untouched. Lock this site once to continue.
             </div>
           </div>
 
           <div>
-            <label
-              htmlFor="upgrade-setup-code"
-              className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
-            >
-              <i className="fa-solid fa-building-lock text-amber-400 ae-icon-polished" />
+            <label htmlFor="upgrade-setup-code" className="ae-field-label">
+              <i className="fa-solid fa-building-lock text-[var(--ae-coral)] ae-icon-polished" />
               Company Setup Code or Master Passcode
             </label>
             <div className="ae-code-input-wrap relative">
@@ -848,7 +825,7 @@ export const LoginView: React.FC = () => {
                 value={setupCodeInput}
                 onChange={(e) => setSetupCodeInput(e.target.value)}
                 placeholder="Enter Company Setup or Master Code"
-                className={`w-full bg-slate-800 border border-slate-700 rounded-xl pl-4 pr-11 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm${
+                className={`ae-input pr-11${
                   showSubCodes ? '' : ' ae-masked-code'
                 }`}
               />
@@ -868,11 +845,8 @@ export const LoginView: React.FC = () => {
           </div>
 
           <div>
-            <label
-              htmlFor="upgrade-site-code"
-              className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
-            >
-              <i className="fa-solid fa-key text-amber-400 ae-icon-polished" />
+            <label htmlFor="upgrade-site-code" className="ae-field-label">
+              <i className="fa-solid fa-key text-[var(--ae-coral)] ae-icon-polished" />
               Set Site Access Code (Min 4 Chars)
             </label>
             <input
@@ -890,9 +864,7 @@ export const LoginView: React.FC = () => {
               value={newSiteCodeInput}
               onChange={(e) => setNewSiteCodeInput(e.target.value)}
               placeholder="Choose Site Access Code for this site"
-              className={`w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm${
-                showSubCodes ? '' : ' ae-masked-code'
-              }`}
+              className={`ae-input${showSubCodes ? '' : ' ae-masked-code'}`}
             />
           </div>
 
@@ -900,9 +872,9 @@ export const LoginView: React.FC = () => {
             type="submit"
             id="login-submit-btn"
             disabled={submitting}
-            className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-2"
+            className="ae-btn-ink w-full !min-h-[46px] !text-[13px]"
           >
-            <i className="fa-solid fa-lock text-slate-950 ae-icon-polished" />
+            <i className="fa-solid fa-lock ae-icon-polished" />
             <span>
               {submitting ? 'Securing Site...' : 'Lock Site & Open Dashboard'}
             </span>
@@ -911,7 +883,7 @@ export const LoginView: React.FC = () => {
           <button
             type="button"
             onClick={backToLogin}
-            className="w-full ae-auth-secondary-btn py-2.5 px-4 rounded-xl text-xs font-semibold text-slate-300 border border-slate-700 hover:bg-slate-800 transition"
+            className="ae-btn-white w-full !min-h-[42px]"
           >
             Back to Login
           </button>
@@ -923,17 +895,20 @@ export const LoginView: React.FC = () => {
         <div className="space-y-4">
           {!verifiedOwnerEmail ? (
             <>
-              <div className="ae-auth-subpanel rounded-xl border border-slate-700/80 bg-slate-800/60 p-3.5 text-xs text-slate-300 space-y-2 leading-relaxed">
+              <div className="ae-sub-card p-4 text-xs text-[var(--ae-text-muted)] space-y-2 leading-relaxed">
                 <p>
-                  Only the registered <strong>Owner Google Account</strong> can
-                  reset the Master Passcode &amp; Company Setup Code.
+                  Only the registered{' '}
+                  <strong className="text-[var(--ae-text)]">
+                    Owner Google Account
+                  </strong>{' '}
+                  can reset the Master Passcode &amp; Company Setup Code.
                 </p>
                 {maskedOwnerHint && (
-                  <p className="text-amber-300 font-semibold">
+                  <p className="text-[var(--ae-coral-text)] font-semibold">
                     Registered Owner: {maskedOwnerHint}
                   </p>
                 )}
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11.5px]">
                   Tip: If a Site Supervisor forgets their Site Access Code, the
                   Owner or Project Head can reset it directly inside the
                   dashboard header (&ldquo;Site Code&rdquo; button).
@@ -945,9 +920,9 @@ export const LoginView: React.FC = () => {
                 id="login-submit-btn"
                 disabled={submitting}
                 onClick={() => void handleVerifyOwnerGoogle(false)}
-                className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-2"
+                className="ae-btn-ink w-full !min-h-[46px] !text-[13px]"
               >
-                <i className="fa-brands fa-google text-slate-950 ae-icon-polished" />
+                <i className="fa-brands fa-google ae-icon-polished" />
                 <span>
                   {submitting ? 'Verifying...' : 'Verify Owner with Google'}
                 </span>
@@ -958,7 +933,7 @@ export const LoginView: React.FC = () => {
                   type="button"
                   disabled={submitting}
                   onClick={() => void handleVerifyOwnerGoogle(true)}
-                  className="ae-recovery-link-btn w-full text-[11px] font-semibold text-amber-400 hover:text-amber-300 py-2 rounded-lg transition text-center"
+                  className="w-full text-xs font-semibold text-[var(--ae-coral-text)] hover:underline py-1.5 text-center cursor-pointer"
                 >
                   Popup blocked or not opening? Use Redirect Sign-In
                 </button>
@@ -967,7 +942,7 @@ export const LoginView: React.FC = () => {
               <button
                 type="button"
                 onClick={backToLogin}
-                className="w-full ae-auth-secondary-btn py-2.5 px-4 rounded-xl text-xs font-semibold text-slate-300 border border-slate-700 hover:bg-slate-800 transition"
+                className="ae-btn-white w-full !min-h-[42px]"
               >
                 Back to Login
               </button>
@@ -978,17 +953,14 @@ export const LoginView: React.FC = () => {
               onSubmit={handleOwnerCodeReset}
               className="space-y-4"
             >
-              <div className="ae-auth-subpanel rounded-xl border border-emerald-500/35 bg-emerald-950/35 p-3 text-xs text-emerald-200 flex items-center gap-2">
-                <i className="fa-solid fa-circle-check text-emerald-400 ae-icon-polished" />
+              <div className="rounded-2xl border border-[rgba(22,163,74,0.22)] bg-[var(--ae-mint-soft)] p-3 text-xs font-semibold text-[var(--ae-mint)] flex items-center gap-2">
+                <i className="fa-solid fa-circle-check ae-icon-polished" />
                 <span>Verified Owner: {verifiedOwnerEmail}</span>
               </div>
 
               <div>
-                <label
-                  htmlFor="recover-master-code"
-                  className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
-                >
-                  <i className="fa-solid fa-crown text-amber-400 ae-icon-polished" />
+                <label htmlFor="recover-master-code" className="ae-field-label">
+                  <i className="fa-solid fa-crown text-[var(--ae-coral)] ae-icon-polished" />
                   New Master Passcode (Min 6 Chars)
                 </label>
                 <div className="ae-code-input-wrap relative">
@@ -1007,7 +979,7 @@ export const LoginView: React.FC = () => {
                     value={masterCodeInput}
                     onChange={(e) => setMasterCodeInput(e.target.value)}
                     placeholder="Enter new Master Passcode"
-                    className={`w-full bg-slate-800 border border-slate-700 rounded-xl pl-4 pr-11 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm${
+                    className={`ae-input pr-11${
                       showSetupSecrets ? '' : ' ae-masked-code'
                     }`}
                   />
@@ -1027,11 +999,8 @@ export const LoginView: React.FC = () => {
               </div>
 
               <div>
-                <label
-                  htmlFor="recover-setup-code"
-                  className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
-                >
-                  <i className="fa-solid fa-building-lock text-amber-400 ae-icon-polished" />
+                <label htmlFor="recover-setup-code" className="ae-field-label">
+                  <i className="fa-solid fa-building-lock text-[var(--ae-coral)] ae-icon-polished" />
                   New Setup Code (Optional — For New Sites)
                 </label>
                 <input
@@ -1047,18 +1016,15 @@ export const LoginView: React.FC = () => {
                   value={setupCodeInput}
                   onChange={(e) => setSetupCodeInput(e.target.value)}
                   placeholder="Leave blank to keep existing Setup Code"
-                  className={`w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm${
+                  className={`ae-input${
                     showSetupSecrets ? '' : ' ae-masked-code'
                   }`}
                 />
               </div>
 
               <div>
-                <label
-                  htmlFor="recover-owner-email"
-                  className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
-                >
-                  <i className="fa-brands fa-google text-amber-400 ae-icon-polished" />
+                <label htmlFor="recover-owner-email" className="ae-field-label">
+                  <i className="fa-brands fa-google text-[var(--ae-coral)] ae-icon-polished" />
                   Owner Recovery Email (Optional Transfer)
                 </label>
                 <input
@@ -1068,7 +1034,7 @@ export const LoginView: React.FC = () => {
                   value={recoveryOwnerEmail}
                   onChange={(e) => setRecoveryOwnerEmail(e.target.value)}
                   placeholder="Keep same or enter client Owner Gmail"
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-amber-500 text-sm"
+                  className="ae-input"
                 />
               </div>
 
@@ -1076,16 +1042,16 @@ export const LoginView: React.FC = () => {
                 type="submit"
                 id="login-submit-btn"
                 disabled={submitting}
-                className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-2"
+                className="ae-btn-ink w-full !min-h-[46px] !text-[13px]"
               >
-                <i className="fa-solid fa-floppy-disk text-slate-950 ae-icon-polished" />
+                <i className="fa-solid fa-floppy-disk ae-icon-polished" />
                 <span>{submitting ? 'Updating...' : 'Save Owner Settings'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={backToLogin}
-                className="w-full ae-auth-secondary-btn py-2.5 px-4 rounded-xl text-xs font-semibold text-slate-300 border border-slate-700 hover:bg-slate-800 transition"
+                className="ae-btn-white w-full !min-h-[42px]"
               >
                 Cancel
               </button>
@@ -1094,14 +1060,14 @@ export const LoginView: React.FC = () => {
         </div>
       )}
 
-      <div className="mt-6 pt-4 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-center">
+      <div className="mt-6 pt-4 border-t border-[var(--ae-border)] flex flex-wrap items-center justify-between gap-2">
         {mode !== 'owner_recovery' &&
           mode !== 'first_setup' &&
           !(securityStatus.loaded && !securityStatus.configured && !securityStatus.error) && (
             <button
               type="button"
               onClick={openOwnerRecoveryMode}
-              className="ae-recovery-link-btn text-[11px] text-amber-400 hover:text-amber-300 transition inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg"
+              className="text-xs font-semibold text-[var(--ae-coral-text)] hover:underline inline-flex items-center gap-1.5 px-2 py-1 rounded-full cursor-pointer"
             >
               <i className="fa-solid fa-key ae-icon-polished" />
               Owner Recovery (Forgot Code?)
@@ -1111,9 +1077,9 @@ export const LoginView: React.FC = () => {
         <button
           type="button"
           onClick={clearDeviceMemory}
-          className="ae-clear-memory-btn text-[11px] text-slate-500 hover:text-slate-400 transition inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg ml-auto"
+          className="text-xs font-medium text-[var(--ae-text-muted)] hover:text-[var(--ae-text)] inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-full ml-auto cursor-pointer"
         >
-          <i className="fa-solid fa-rotate-left text-slate-500 ae-icon-polished" />
+          <i className="fa-solid fa-rotate-left ae-icon-polished" />
           Clear Local Memory
         </button>
       </div>

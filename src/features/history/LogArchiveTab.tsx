@@ -103,51 +103,49 @@ export const LogArchiveTab: React.FC = () => {
   }
 
   return (
-    <div id="tab-content-history" className="space-y-6">
-      <div id="history-main-view" className="space-y-6">
+    <div id="tab-content-history" className="space-y-5">
+      <div id="history-main-view" className="space-y-5">
         {/* Hero Header & KPI Overview */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl relative overflow-hidden">
-          <div id="history-hero-header">
-            <div id="history-hero-brand">
-              <div id="history-hero-badge">
-                <i className="fa-solid fa-clock-rotate-left text-amber-400 ae-icon-polished" />
+        <div className="ae-flow-card p-5 sm:p-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-11 h-11 rounded-full bg-[var(--ae-coral-soft)] text-[var(--ae-coral)] flex items-center justify-center shrink-0">
+                <i className="fa-solid fa-clock-rotate-left text-base ae-icon-polished" />
               </div>
               <div className="min-w-0">
-                <h3 className="font-bold text-white text-lg sm:text-xl">
+                <h3 className="font-bold text-[var(--ae-text)] text-base sm:text-lg leading-snug">
                   Site Activity Logs Archive
                 </h3>
-                <p className="text-xs text-slate-400 mt-1">
-                  Real-Time Cloud synced records for site:{' '}
-                  <strong id="history-site-title" className="text-amber-400">
+                <p className="text-xs text-[var(--ae-text-muted)] mt-0.5 truncate">
+                  Real-time synced records for site:{' '}
+                  <strong
+                    id="history-site-title"
+                    className="text-[var(--ae-coral-text)]"
+                  >
                     {activeSite?.name || '--'}
                   </strong>
                 </p>
               </div>
             </div>
 
-            <div id="history-hero-actions">
-              <div className="ae-hist-filter-group">
-                <label
-                  htmlFor="history-filter-date"
-                  className="text-xs text-slate-400 whitespace-nowrap font-medium"
-                >
-                  Filter Date:
-                </label>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">
                 <DateInput
                   id="history-filter-date"
                   value={filterDate}
                   onChange={setFilterDate}
-                  wrapClassName="ae-hist-date-wrap"
-                  className="bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-amber-500 min-w-0 w-full"
+                  placeholder="Filter by date"
+                  wrapClassName="w-full sm:w-[185px]"
+                  className="ae-input !min-h-[38px] !rounded-full !text-xs"
                 />
               </div>
 
               <button
                 type="button"
                 onClick={() => setFilterDate('')}
-                className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs px-3.5 py-2 rounded-xl border border-slate-700 font-semibold transition inline-flex items-center gap-1.5"
+                className="ae-btn-white !min-h-[38px] !px-4"
               >
-                <i className="fa-solid fa-rotate-left text-amber-400 ae-icon-polished" />
+                <i className="fa-solid fa-rotate-left text-[var(--ae-coral)] ae-icon-polished" />
                 <span>Clear</span>
               </button>
 
@@ -157,7 +155,7 @@ export const LogArchiveTab: React.FC = () => {
                   activeSite &&
                   exportSiteLogsExcel(activeSite, logs, materials, showToast)
                 }
-                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-4 py-2 rounded-xl font-bold shadow-md transition inline-flex items-center gap-1.5"
+                className="ae-btn-ink !min-h-[38px] !px-4"
               >
                 <i className="fa-solid fa-file-excel ae-icon-polished" />
                 <span>Export Excel</span>
@@ -165,248 +163,305 @@ export const LogArchiveTab: React.FC = () => {
             </div>
           </div>
 
-          <div id="history-kpi-grid">
-            <div className="rounded-xl">
-              <span className="text-xs text-slate-400 font-medium">
+          <div
+            id="history-kpi-grid"
+            className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5"
+          >
+            <div className="ae-sub-card p-4 flex flex-col justify-between">
+              <span className="text-xs text-[var(--ae-text-muted)] font-medium">
                 Total Logs
               </span>
               <div
                 id="hist-stat-total-logs"
-                className="text-2xl font-bold text-white"
+                className="text-2xl font-bold text-[var(--ae-text)] mt-1 tabular-nums"
               >
                 {logs.length}
               </div>
-              <span className="text-[10px] text-slate-400 uppercase tracking-wider">
-                Recorded Reports
+              <span className="text-[11px] text-[var(--ae-text-muted)] font-medium">
+                Recorded reports
               </span>
             </div>
-            <div className="rounded-xl">
-              <span className="text-xs text-slate-400 font-medium">
+
+            <div className="ae-sub-card p-4 flex flex-col justify-between">
+              <span className="text-xs text-[var(--ae-text-muted)] font-medium">
                 Workers Logged
               </span>
               <div
                 id="hist-stat-total-labour"
-                className="text-2xl font-bold text-emerald-400"
+                className="text-2xl font-bold text-[var(--ae-mint)] mt-1 tabular-nums"
               >
                 {totalLabourCount}
               </div>
-              <span className="text-[10px] text-emerald-400 uppercase tracking-wider">
-                Total Manpower
+              <span className="text-[11px] text-[var(--ae-mint)] font-medium">
+                Total manpower
               </span>
             </div>
-            <div className="rounded-xl">
-              <span className="text-xs text-slate-400 font-medium">
+
+            <div className="ae-sub-card p-4 flex flex-col justify-between">
+              <span className="text-xs text-[var(--ae-text-muted)] font-medium">
                 Machines Logged
               </span>
               <div
                 id="hist-stat-total-machinery"
-                className="text-2xl font-bold text-cyan-400"
+                className="text-2xl font-bold text-[var(--ae-coral-text)] mt-1 tabular-nums"
               >
                 {machinery.length}
               </div>
-              <span className="text-[10px] text-cyan-400 uppercase tracking-wider">
-                Equipment Entries
+              <span className="text-[11px] text-[var(--ae-coral-text)] font-medium">
+                Equipment entries
               </span>
             </div>
-            <div className="rounded-xl">
-              <span className="text-xs text-slate-400 font-medium">
+
+            <div className="ae-sub-card p-4 flex flex-col justify-between">
+              <span className="text-xs text-[var(--ae-text-muted)] font-medium">
                 Site Photos
               </span>
               <div
                 id="hist-stat-total-photos"
-                className="text-2xl font-bold text-indigo-400"
+                className="text-2xl font-bold text-[var(--ae-lavender-text)] mt-1 tabular-nums"
               >
                 {totalPhotoCount}
               </div>
-              <span className="text-[10px] text-slate-400 uppercase tracking-wider">
-                Progress Media
+              <span className="text-[11px] text-[var(--ae-lavender-text)] font-medium">
+                Progress media
               </span>
             </div>
           </div>
         </div>
 
-        {/* Archived Daily Logs Tracker Card */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-4 border-b border-slate-800 pb-3">
-            <div>
-              <h3 className="font-bold text-amber-400 text-sm sm:text-base flex items-center gap-2">
-                <i className="fa-solid fa-folder-open text-white ae-icon-polished" />
+        {/* Daily Log Tracker — List View Only */}
+        <div className="ae-flow-card p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-[var(--ae-border)]">
+            <div className="flex items-center gap-2.5">
+              <h3 className="font-bold text-[var(--ae-text)] text-base">
                 Daily Log Tracker
               </h3>
-              <p className="text-xs text-slate-400">
-                Browse, inspect, edit, or export daily construction site logs
-              </p>
+              <span id="history-records-count-label" className="ae-count-badge">
+                {filteredLogs.length}
+              </span>
             </div>
-            <span
-              id="history-records-count-label"
-              className="text-xs text-slate-400 font-semibold"
-            >
-              {filteredLogs.length} {filteredLogs.length === 1 ? 'Log' : 'Logs'}{' '}
-              Shown
+            <span className="ae-tag ae-tag-neutral">
+              <i className="fa-solid fa-list text-[11px]" />
+              List View
             </span>
           </div>
 
-          <div id="history-records-list">
-            {paginatedItems.length === 0 ? (
-              <div className="hist-empty-card bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-slate-400">
-                <i className="fa-solid fa-folder-open text-4xl mb-3 text-slate-500 ae-icon-polished" />
-                <p className="font-medium text-sm">
-                  No daily logs found in history.
-                </p>
-                <p className="text-xs text-slate-500 mt-1">
-                  Add a log from the &quot;Daily Site Log&quot; tab to sync
-                  across devices.
-                </p>
-              </div>
-            ) : (
-              paginatedItems.map((log) => {
-                const machCount = machineryCountByDate.get(log.date) || 0;
-                const imagesCount = log.images ? log.images.length : 0;
-                const matEntries = materialEntriesByDate.get(log.date) || [];
+          {paginatedItems.length === 0 ? (
+            <div className="ae-sub-card p-8 text-center text-[var(--ae-text-muted)]">
+              <i className="fa-solid fa-folder-open text-3xl mb-3 opacity-60 ae-icon-polished" />
+              <p className="font-semibold text-sm text-[var(--ae-text)]">
+                No daily logs found in history.
+              </p>
+              <p className="text-xs mt-1">
+                Add a log from the &quot;Daily Site Log&quot; tab to sync across
+                devices.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Desktop List Table */}
+              <div
+                id="history-records-list"
+                className="ae-table-wrap custom-scrollbar hidden md:block"
+              >
+                <table className="ae-table min-w-[820px]">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Weather</th>
+                      <th>Work &amp; Store Summary</th>
+                      <th>Workers</th>
+                      <th>Machines</th>
+                      <th className="text-center">Photos</th>
+                      <th>Status</th>
+                      <th>Supervisor</th>
+                      <th className="text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {paginatedItems.map((log) => {
+                      const machCount = machineryCountByDate.get(log.date) || 0;
+                      const imagesCount = log.images ? log.images.length : 0;
+                      const delayCount = log.delays ? log.delays.length : 0;
+                      const matEntries =
+                        materialEntriesByDate.get(log.date) || [];
+                      const completedText =
+                        log.completedTasks && log.completedTasks.length > 0
+                          ? log.completedTasks.map((c) => c.task).join(', ')
+                          : 'None logged';
 
-                return (
-                  <div
-                    key={log.id}
-                    className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl hover:border-slate-700 transition space-y-4"
-                  >
-                    <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-800 pb-2.5">
-                      <div className="hist-date-group">
-                        <span className="text-base sm:text-lg font-bold text-white">
-                          {log.date}
-                        </span>
-                        <span className="hist-weather-badge text-xs text-slate-400 bg-slate-800 px-2.5 py-1 rounded-lg font-medium">
-                          {log.weather || 'Clear'}
-                        </span>
+                      return (
+                        <tr key={log.id}>
+                          <td className="font-bold whitespace-nowrap tabular-nums">
+                            {log.date}
+                          </td>
+                          <td className="text-[var(--ae-text-muted)] whitespace-nowrap">
+                            {log.weather || 'Clear'}
+                          </td>
+                          <td className="max-w-[260px]">
+                            <div className="text-xs font-medium text-[var(--ae-text)] truncate">
+                              {completedText}
+                            </div>
+                            {matEntries.length > 0 && (
+                              <div className="text-[11px] text-[var(--ae-text-muted)] truncate mt-0.5">
+                                {matEntries.join(' · ')}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <span className="ae-tag ae-tag-coral-soft">
+                              {log.totalLabor} Workers
+                            </span>
+                          </td>
+                          <td>
+                            <span className="ae-tag ae-tag-lavender-soft">
+                              {machCount} Machines
+                            </span>
+                          </td>
+                          <td className="text-center tabular-nums">
+                            {imagesCount}
+                          </td>
+                          <td>
+                            {delayCount > 0 ? (
+                              <span className="ae-tag ae-tag-rose">
+                                {delayCount} Delays
+                              </span>
+                            ) : (
+                              <span className="ae-tag ae-tag-mint">
+                                No Delays
+                              </span>
+                            )}
+                          </td>
+                          <td className="text-[var(--ae-text-muted)] whitespace-nowrap">
+                            {log.supervisor?.trim() || '—'}
+                          </td>
+                          <td className="text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5 justify-end">
+                              <button
+                                type="button"
+                                onClick={() => startEditLog(log.id)}
+                                className="ae-btn-white !min-h-[30px] !px-2.5 text-[11px]"
+                              >
+                                <i className="fa-solid fa-pen-to-square text-[var(--ae-coral)] ae-icon-polished" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setViewingLogId(log.id);
+                                  window.scrollTo({ top: 0, behavior: 'auto' });
+                                }}
+                                className="ae-btn-white !min-h-[30px] !px-2.5 text-[11px]"
+                              >
+                                <i className="fa-solid fa-eye ae-icon-polished" />
+                                <span>View</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteDailyLogEntry(log.id)}
+                                className="ae-btn-rose !min-h-[30px] !px-2.5 text-[11px]"
+                              >
+                                <i className="fa-solid fa-trash-can ae-icon-polished" />
+                                <span>Delete</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile Compact List View */}
+              <div className="md:hidden rounded-2xl border border-[var(--ae-border)] bg-[var(--ae-surface-solid)] divide-y divide-[var(--ae-border)] overflow-hidden">
+                {paginatedItems.map((log) => {
+                  const machCount = machineryCountByDate.get(log.date) || 0;
+                  const imagesCount = log.images ? log.images.length : 0;
+                  const delayCount = log.delays ? log.delays.length : 0;
+                  const completedText =
+                    log.completedTasks && log.completedTasks.length > 0
+                      ? log.completedTasks.map((c) => c.task).join(', ')
+                      : 'None logged';
+
+                  return (
+                    <div key={log.id} className="p-3.5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-sm text-[var(--ae-text)] tabular-nums">
+                            {log.date}
+                          </span>
+                          <span className="ae-tag ae-tag-neutral">
+                            {log.weather || 'Clear'}
+                          </span>
+                        </div>
+                        {delayCount > 0 ? (
+                          <span className="ae-tag ae-tag-rose">
+                            {delayCount} Delays
+                          </span>
+                        ) : (
+                          <span className="ae-tag ae-tag-mint">No Delays</span>
+                        )}
                       </div>
-                      <div className="hist-badges">
+
+                      <p className="text-xs text-[var(--ae-text)] line-clamp-2">
+                        {completedText}
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="ae-tag ae-tag-coral-soft">
+                          {log.totalLabor} Workers
+                        </span>
+                        <span className="ae-tag ae-tag-lavender-soft">
+                          {machCount} Machines
+                        </span>
                         {imagesCount > 0 && (
-                          <span className="bg-blue-500/10 text-blue-400 border border-blue-500/30 px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5">
-                            <i className="fa-solid fa-camera ae-icon-polished" />{' '}
+                          <span className="ae-tag ae-tag-neutral">
                             {imagesCount} Photos
                           </span>
                         )}
-                        <span className="bg-amber-500/10 text-amber-400 border border-amber-500/30 px-2.5 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1.5">
-                          <i className="fa-solid fa-users ae-icon-polished" />
-                          {log.totalLabor} Workers
-                        </span>
-                        {machCount > 0 && (
-                          <span className="bg-indigo-500/10 text-indigo-400 border border-indigo-500/30 px-2.5 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1.5">
-                            <i className="fa-solid fa-tractor ae-icon-polished" />{' '}
-                            {machCount} Machines
-                          </span>
-                        )}
-                        {log.delays && log.delays.length > 0 ? (
-                          <span className="bg-rose-500/10 text-rose-400 border border-rose-500/30 px-2.5 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1.5">
-                            <i className="fa-solid fa-triangle-exclamation ae-icon-polished" />
-                            {log.delays.length} Delays
-                          </span>
-                        ) : (
-                          <span className="bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-2.5 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1.5">
-                            <i className="fa-solid fa-circle-check ae-icon-polished" />
-                            No Delays
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="hist-stat-strip text-xs text-slate-300">
-                      <div className="hist-stat-full">
-                        <strong className="text-slate-400 block mb-1 text-[11px]">
-                          Site Store Materials:
-                        </strong>
-                        {matEntries.length > 0 ? (
-                          <ul className="space-y-1">
-                            {matEntries.map((entry, idx) => (
-                              <li
-                                key={idx}
-                                className="text-[11px] leading-[1.4] flex items-start gap-1.5"
-                              >
-                                <span
-                                  aria-hidden="true"
-                                  className="text-amber-400 select-none"
-                                >
-                                  •
-                                </span>
-                                <span>{entry}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p className="leading-snug">None logged</p>
-                        )}
-                      </div>
-                      <div>
-                        <strong className="text-slate-400 block mb-0.5 text-[11px]">
-                          Work Completed:
-                        </strong>
-                        <p className="leading-snug">
-                          {log.completedTasks && log.completedTasks.length > 0
-                            ? log.completedTasks.map((c) => c.task).join(', ')
-                            : 'None logged'}
-                        </p>
-                      </div>
-                      <div>
-                        <strong className="text-slate-400 block mb-0.5 text-[11px]">
-                          Delays / Issues:
-                        </strong>
-                        <p className="text-rose-300 leading-snug">
-                          {log.delays && log.delays.length > 0
-                            ? log.delays
-                                .map((d) => `${d.task}: ${d.reason || ''}`)
-                                .join('; ')
-                            : 'None'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-slate-800/80 text-xs mt-auto">
-                      {log.supervisor && log.supervisor.trim() ? (
-                        <span className="text-slate-500">
-                          Supervisor:{' '}
-                          <strong className="text-slate-300">
+                        {log.supervisor?.trim() && (
+                          <span className="text-[var(--ae-text-muted)] ml-auto">
                             {log.supervisor.trim()}
-                          </strong>
-                        </span>
-                      ) : null}
+                          </span>
+                        )}
+                      </div>
 
-                      <div className="hist-actions flex flex-wrap gap-2 ml-auto">
+                      <div className="flex items-center justify-end gap-1.5 pt-1">
                         <button
                           type="button"
                           onClick={() => startEditLog(log.id)}
-                          className="ae-btn-edit bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 px-3 py-1.5 rounded-lg font-medium transition inline-flex items-center gap-1.5"
+                          className="ae-btn-white !min-h-[30px] !px-3 text-[11px]"
                         >
-                          <i className="fa-solid fa-pen-to-square ae-icon-polished" />
-                          Edit Log
+                          <i className="fa-solid fa-pen-to-square text-[var(--ae-coral)] ae-icon-polished" />
+                          <span>Edit</span>
                         </button>
-
                         <button
                           type="button"
                           onClick={() => {
                             setViewingLogId(log.id);
                             window.scrollTo({ top: 0, behavior: 'auto' });
                           }}
-                          className="bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg border border-slate-700 font-medium transition inline-flex items-center gap-1.5"
+                          className="ae-btn-white !min-h-[30px] !px-3 text-[11px]"
                         >
                           <i className="fa-solid fa-eye ae-icon-polished" />
-                          View Log
+                          <span>View</span>
                         </button>
-
                         <button
                           type="button"
                           onClick={() => deleteDailyLogEntry(log.id)}
-                          className="ae-btn-delete bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 px-3 py-1.5 rounded-lg font-medium transition inline-flex items-center gap-1.5"
-                          title="Delete Log permanently"
+                          className="ae-btn-rose !min-h-[30px] !px-3 text-[11px]"
                         >
                           <i className="fa-solid fa-trash-can ae-icon-polished" />
-                          Delete Log
+                          <span>Delete</span>
                         </button>
                       </div>
                     </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
 
           <Pagination
             currentPage={currentPage}

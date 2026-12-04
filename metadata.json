@@ -1,6 +1,8 @@
 {
-  "name": "ASSOCIATE ENGINEERS - Daily Site Log Dashboard",
-  "description": "Daily site log, machinery & fuel tracking, analytics, and site store & materials management for construction projects.",
+  "name": "Remix ASSOCIATE ENGINEERS - Daily Site Log Dashboard",
+  "description": "Daily site log, machinery \u0026 fuel tracking, analytics, and site store \u0026 materials management for construction projects.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

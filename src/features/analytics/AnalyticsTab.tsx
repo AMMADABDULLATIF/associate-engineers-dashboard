@@ -79,168 +79,195 @@ export const AnalyticsTab: React.FC = () => {
   );
 
   return (
-    <div id="tab-content-analytics" className="space-y-6">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xl space-y-6">
-        <div className="flex flex-wrap justify-between items-center border-b border-slate-800 pb-4 gap-2">
-          <div className="min-w-0">
-            <h3 className="font-bold text-amber-400 text-base sm:text-lg flex items-center gap-2">
-              <i className="fa-solid fa-chart-pie text-white ae-icon-polished" />
-              Site Analytics &amp; Performance Summary
-            </h3>
-            <p className="text-xs text-slate-400">
-              Real-time calculated totals for labour deployment, material
-              consumption, and project delays
-            </p>
+    <div id="tab-content-analytics" className="space-y-5">
+      {/* Top Overview & KPIs */}
+      <div className="ae-flow-card p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-full bg-[var(--ae-coral-soft)] text-[var(--ae-coral)] flex items-center justify-center shrink-0">
+              <i className="fa-solid fa-chart-pie text-base ae-icon-polished" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-bold text-[var(--ae-text)] text-base sm:text-lg leading-snug">
+                Site Analytics &amp; Summary
+              </h3>
+              <p className="text-xs text-[var(--ae-text-muted)] mt-0.5">
+                Real-time calculated totals for labour deployment, material
+                consumption, and project delays
+              </p>
+            </div>
           </div>
+
           <button
             type="button"
             onClick={() => showToast('Analytics refreshed')}
-            className="bg-slate-800 hover:bg-slate-700 text-amber-400 border border-slate-700 text-xs px-3.5 py-2 rounded-xl transition flex items-center gap-1.5"
+            className="ae-btn-white shrink-0 w-full sm:w-auto"
           >
-            <i className="fa-solid fa-arrows-rotate ae-icon-polished" /> Refresh
-            Analytics
+            <i className="fa-solid fa-arrows-rotate text-[var(--ae-coral)] ae-icon-polished" />
+            <span>Refresh Analytics</span>
           </button>
         </div>
 
-        {/* Top Summary Cards Grid */}
-        <div id="analytics-kpi-grid">
-          <div className="rounded-xl">
-            <span className="text-xs text-slate-400 font-medium">
-              Total Recorded Logs
+        {/* Top Summary Cards Grid (aligned with Archive & Store KPI cards) */}
+        <div
+          id="analytics-kpi-grid"
+          className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5"
+        >
+          <div className="ae-sub-card p-4 flex flex-col justify-between">
+            <span className="text-xs text-[var(--ae-text-muted)] font-medium">
+              Total Logs
             </span>
             <div
               id="stat-total-logs"
-              className="text-2xl font-bold text-white"
+              className="text-2xl font-bold text-[var(--ae-text)] mt-1 tabular-nums"
             >
               {summary.totalLogs}
             </div>
-            <span className="text-[10px] text-emerald-400 uppercase tracking-wider flex items-center gap-1">
-              <i className="fa-solid fa-circle-check ae-icon-polished" /> Synced
-              with Cloud
+            <span className="text-[11px] text-[var(--ae-mint)] font-medium inline-flex items-center gap-1">
+              <i className="fa-solid fa-circle-check ae-icon-polished" />
+              <span>Synced to cloud</span>
             </span>
           </div>
 
-          <div className="rounded-xl">
-            <span className="text-xs text-slate-400 font-medium">
-              Total Labour Deployed
+          <div className="ae-sub-card p-4 flex flex-col justify-between">
+            <span className="text-xs text-[var(--ae-text-muted)] font-medium">
+              Total Labour
             </span>
             <div
               id="stat-total-labour"
-              className="text-2xl font-bold text-amber-400"
+              className="text-2xl font-bold text-[var(--ae-coral-text)] mt-1 tabular-nums"
             >
               {summary.totalLabor}
             </div>
-            <span className="text-[10px] text-slate-400 uppercase tracking-wider">
-              Cumulative worker count
+            <span className="text-[11px] text-[var(--ae-coral-text)] font-medium">
+              Workers deployed
             </span>
           </div>
 
-          <div className="rounded-xl">
-            <span className="text-xs text-slate-400 font-medium">
-              Total Delays / Issues
+          <div className="ae-sub-card p-4 flex flex-col justify-between">
+            <span className="text-xs text-[var(--ae-text-muted)] font-medium">
+              Total Delays
             </span>
             <div
               id="stat-total-delays"
-              className="text-2xl font-bold text-rose-400"
+              className="text-2xl font-bold text-[var(--ae-rose)] mt-1 tabular-nums"
             >
               {summary.totalDelays}
             </div>
-            <span className="text-[10px] text-rose-300 uppercase tracking-wider">
-              Bottlenecks recorded
+            <span className="text-[11px] text-[var(--ae-rose)] font-medium">
+              Issues recorded
             </span>
           </div>
 
-          <div className="rounded-xl">
-            <span className="text-xs text-slate-400 font-medium">
-              Machinery Hours Logged
+          <div className="ae-sub-card p-4 flex flex-col justify-between">
+            <span className="text-xs text-[var(--ae-text-muted)] font-medium">
+              Machine Hours
             </span>
             <div
               id="stat-total-machinery-hrs"
-              className="text-2xl font-bold text-indigo-400"
+              className="text-2xl font-bold text-[var(--ae-lavender-text)] mt-1 tabular-nums"
             >
               {summary.totalMachHours} Hrs
             </div>
-            <span className="text-[10px] text-slate-400 uppercase tracking-wider">
-              Total equipment run time
+            <span className="text-[11px] text-[var(--ae-lavender-text)] font-medium">
+              Total runtime
             </span>
           </div>
         </div>
+      </div>
 
-        {/* Detailed Breakdown Sections */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-2">
-          <div className="bg-slate-800/50 border border-slate-800 p-4 sm:p-5 rounded-2xl space-y-3 min-w-0">
-            <h4 className="font-bold text-amber-400 text-sm flex items-center gap-2">
-              <i className="fa-solid fa-boxes-stacked text-white ae-icon-polished" />
-              Top Consumed Materials Summary
-            </h4>
-            <div id="analytics-materials-list" className="space-y-2">
-              {materialsPagination.paginatedItems.length === 0 ? (
-                <p className="text-xs text-slate-500 py-2">
-                  No material delivery logs recorded yet.
-                </p>
-              ) : (
-                materialsPagination.paginatedItems.map(([name, data]) => (
-                  <div
-                    key={name}
-                    className="bg-slate-900 border border-slate-700/60 p-2.5 rounded-xl flex justify-between items-center gap-2 text-xs min-w-0"
-                  >
-                    <span className="font-medium text-white truncate">
-                      {name}
-                    </span>
-                    <span className="text-amber-400 font-bold shrink-0">
-                      {data.totalQty} {data.unit}
-                    </span>
-                  </div>
-                ))
-              )}
+      {/* Detailed Breakdown Sections */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="ae-flow-card p-5 sm:p-6 space-y-4 min-w-0">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--ae-border)]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <h4 className="font-bold text-[var(--ae-text)] text-base truncate">
+                Top Consumed Materials
+              </h4>
+              <span className="ae-count-badge">
+                {summary.sortedMaterials.length}
+              </span>
             </div>
-            <Pagination
-              currentPage={materialsPagination.currentPage}
-              totalPages={materialsPagination.totalPages}
-              totalItems={materialsPagination.totalItems}
-              startIndex={materialsPagination.startIndex}
-              endIndex={materialsPagination.endIndex}
-              itemLabel="materials"
-              onPageChange={materialsPagination.setCurrentPage}
-            />
+            <span className="ae-tag ae-tag-coral-soft">Materials</span>
           </div>
 
-          <div className="bg-slate-800/50 border border-slate-800 p-4 sm:p-5 rounded-2xl space-y-3 min-w-0">
-            <h4 className="font-bold text-amber-400 text-sm flex items-center gap-2">
-              <i className="fa-solid fa-users text-white ae-icon-polished" />
-              Labour Distribution by Trade
-            </h4>
-            <div id="analytics-trades-list" className="space-y-2">
-              {tradesPagination.paginatedItems.length === 0 ? (
-                <p className="text-xs text-slate-500 py-2">
-                  No labour counts recorded yet.
-                </p>
-              ) : (
-                tradesPagination.paginatedItems.map(([trade, count]) => (
-                  <div
-                    key={trade}
-                    className="bg-slate-900 border border-slate-700/60 p-2.5 rounded-xl flex justify-between items-center gap-2 text-xs min-w-0"
-                  >
-                    <span className="font-medium text-white truncate">
-                      {trade}
-                    </span>
-                    <span className="text-amber-400 font-bold shrink-0">
-                      {count} Total Workers
-                    </span>
-                  </div>
-                ))
-              )}
-            </div>
-            <Pagination
-              currentPage={tradesPagination.currentPage}
-              totalPages={tradesPagination.totalPages}
-              totalItems={tradesPagination.totalItems}
-              startIndex={tradesPagination.startIndex}
-              endIndex={tradesPagination.endIndex}
-              itemLabel="trades"
-              onPageChange={tradesPagination.setCurrentPage}
-            />
+          <div id="analytics-materials-list" className="space-y-2.5">
+            {materialsPagination.paginatedItems.length === 0 ? (
+              <div className="ae-sub-card p-6 text-center text-xs text-[var(--ae-text-muted)]">
+                No material delivery logs recorded yet.
+              </div>
+            ) : (
+              materialsPagination.paginatedItems.map(([name, data]) => (
+                <div
+                  key={name}
+                  className="ae-sub-card px-4 py-3 flex justify-between items-center gap-3 text-xs min-w-0"
+                >
+                  <span className="font-semibold text-[var(--ae-text)] truncate">
+                    {name}
+                  </span>
+                  <span className="ae-tag ae-tag-coral-soft shrink-0 tabular-nums">
+                    {data.totalQty} {data.unit}
+                  </span>
+                </div>
+              ))
+            )}
           </div>
+
+          <Pagination
+            currentPage={materialsPagination.currentPage}
+            totalPages={materialsPagination.totalPages}
+            totalItems={materialsPagination.totalItems}
+            startIndex={materialsPagination.startIndex}
+            endIndex={materialsPagination.endIndex}
+            itemLabel="materials"
+            onPageChange={materialsPagination.setCurrentPage}
+          />
+        </div>
+
+        <div className="ae-flow-card p-5 sm:p-6 space-y-4 min-w-0">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--ae-border)]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <h4 className="font-bold text-[var(--ae-text)] text-base truncate">
+                Labour Distribution by Trade
+              </h4>
+              <span className="ae-count-badge">
+                {summary.sortedTrades.length}
+              </span>
+            </div>
+            <span className="ae-tag ae-tag-lavender-soft">Workforce</span>
+          </div>
+
+          <div id="analytics-trades-list" className="space-y-2.5">
+            {tradesPagination.paginatedItems.length === 0 ? (
+              <div className="ae-sub-card p-6 text-center text-xs text-[var(--ae-text-muted)]">
+                No labour counts recorded yet.
+              </div>
+            ) : (
+              tradesPagination.paginatedItems.map(([trade, count]) => (
+                <div
+                  key={trade}
+                  className="ae-sub-card px-4 py-3 flex justify-between items-center gap-3 text-xs min-w-0"
+                >
+                  <span className="font-semibold text-[var(--ae-text)] truncate">
+                    {trade}
+                  </span>
+                  <span className="ae-tag ae-tag-lavender-soft shrink-0 tabular-nums">
+                    {count} Total Workers
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+
+          <Pagination
+            currentPage={tradesPagination.currentPage}
+            totalPages={tradesPagination.totalPages}
+            totalItems={tradesPagination.totalItems}
+            startIndex={tradesPagination.startIndex}
+            endIndex={tradesPagination.endIndex}
+            itemLabel="trades"
+            onPageChange={tradesPagination.setCurrentPage}
+          />
         </div>
       </div>
     </div>

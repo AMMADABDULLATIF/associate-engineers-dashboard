@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en" class="light">
 <head>
 <script id="ae-console-noise-filter">
 (function() {
@@ -49,10 +49,10 @@
 <!-- PWA / Mobile App Meta Tags -->
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="ASSOCIATE ENGINEERS" />
 <meta name="application-name" content="ASSOCIATE ENGINEERS" />
-<meta name="theme-color" content="#030712" />
+<meta name="theme-color" content="#fdf5f1" />
 <meta name="description" content="Daily site log, machinery & fuel tracking, analytics, and site store & materials management for construction projects." />
 <meta property="og:title" content="ASSOCIATE ENGINEERS - Project Execution & Control Hub" />
 <meta property="og:description" content="Daily site log, machinery & fuel tracking, analytics, and site store & materials management for construction projects." />
@@ -61,13 +61,13 @@
 (function () {
   try {
     var saved = localStorage.getItem('AE_THEME_MODE');
-    var theme = (saved === 'light' || saved === 'dark') ? saved : 'dark';
+    var theme = (saved === 'light' || saved === 'dark') ? saved : 'light';
     var root = document.documentElement;
     root.setAttribute('data-theme', theme);
     root.classList.remove('dark', 'light');
     root.classList.add(theme);
     var metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', theme === 'light' ? '#f3f6fb' : '#030712');
+    if (metaTheme) metaTheme.setAttribute('content', theme === 'dark' ? '#111114' : '#fdf5f1');
   } catch (e) {}
 })();
 </script>
@@ -75,11 +75,14 @@
 <link rel="manifest" href="/manifest.json" />
 <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
 <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png" />
-<link rel="apple-touch-icon" href="/pwa-192x192.png" />
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 
 <title>ASSOCIATE ENGINEERS - Project Execution &amp; Control Hub</title>
 
-<!-- FontAwesome Icons -->
+<!-- Fonts & Icons -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" />
 
 <!-- SheetJS & jsPDF for Excel/PDF Exports -->
@@ -92,7 +95,44 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-check-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
 </head>
-<body class="min-h-screen flex flex-col justify-between custom-scrollbar select-none bg-slate-950">
+<body class="min-h-screen flex flex-col justify-between custom-scrollbar select-none">
+  <div
+    id="ae-splash-screen"
+    aria-hidden="true"
+    style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:24px;background:radial-gradient(circle at 18% 16%,#fde6db 0%,rgba(253,230,219,0) 46%),radial-gradient(circle at 86% 84%,#e7dffb 0%,rgba(231,223,251,0) 48%),linear-gradient(145deg,#fdf4ef 0%,#fcf8f7 55%,#f4effb 100%);transition:opacity 0.3s ease,visibility 0.3s ease;"
+  >
+    <div style="perspective:900px;">
+      <div
+        style="width:112px;height:112px;border-radius:30px;display:flex;align-items:center;justify-content:center;position:relative;background:linear-gradient(145deg,#ff8967 0%,#ef6441 52%,#d64622 100%);box-shadow:0 24px 44px -10px rgba(214,70,34,0.48),0 9px 0 0 #b83716,0 14px 28px rgba(24,24,27,0.16),inset 0 2px 3px rgba(255,255,255,0.52),inset 0 -5px 10px rgba(154,38,10,0.34);transform:rotateX(6deg) translateY(-2px);"
+      >
+        <div style="position:absolute;inset:2px 4px auto 4px;height:40%;border-radius:26px 26px 50% 50%;background:linear-gradient(180deg,rgba(255,255,255,0.28) 0%,rgba(255,255,255,0) 100%);pointer-events:none;"></div>
+        <svg viewBox="0 0 52 52" style="width:68px;height:68px;position:relative;z-index:1;filter:drop-shadow(0 2px 3px rgba(145,35,8,0.28));" role="img" aria-label="AE logo">
+          <path d="M26 4 46 15.5v21L26 48 6 36.5v-21Z" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linejoin="round" />
+          <path fill-rule="evenodd" d="M12.5 33 17.6 19h2.9l5 14h-3.1l-1-2.9h-4.7l-1 2.9Zm6.6-10.5-1.5 4.8h3Z" fill="#ffffff" />
+          <path d="M28 19h10.8v2.8h-7.8v2.8h6.4v2.8h-6.4v2.8h7.8V33H28Z" fill="#ffffff" />
+        </svg>
+      </div>
+    </div>
+    <div style="text-align:center;font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,sans-serif;">
+      <div style="font-size:16px;font-weight:800;letter-spacing:0.04em;color:#18181b;">ASSOCIATE ENGINEERS</div>
+      <div style="font-size:11.5px;font-weight:600;color:#d94e2c;margin-top:4px;">Project Execution &amp; Control Hub</div>
+    </div>
+  </div>
+  <script id="ae-splash-fallback">
+  (function() {
+    window.__aeHideSplash = function() {
+      var el = document.getElementById('ae-splash-screen');
+      if (!el || el.dataset.hiding) return;
+      el.dataset.hiding = '1';
+      el.style.opacity = '0';
+      el.style.visibility = 'hidden';
+      window.setTimeout(function() {
+        if (el && el.parentNode) el.parentNode.removeChild(el);
+      }, 320);
+    };
+    window.setTimeout(window.__aeHideSplash, 2500);
+  })();
+  </script>
   <div id="root"></div>
   <script id="ae-dev-sw-cleanup">
   (function() {

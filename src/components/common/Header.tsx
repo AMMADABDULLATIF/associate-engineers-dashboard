@@ -28,23 +28,23 @@ export const Header: React.FC = React.memo(() => {
   const isSyncing = syncStatus.state === 'syncing';
   const isCloudOk = syncStatus.state === 'cloud';
 
-  const badgeClass = isSyncing
-    ? 'bg-amber-950/60 border border-amber-700/60 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-amber-300 flex items-center gap-1.5 shadow-sm'
+  const badgeStyleClass = isSyncing
+    ? 'bg-[var(--ae-coral-soft)] text-[var(--ae-coral-text)] border border-[rgba(239,100,65,0.22)]'
     : isCloudOk
-    ? 'bg-emerald-950/60 border border-emerald-700/60 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-emerald-400 flex items-center gap-1.5 shadow-sm'
-    : 'bg-slate-800/90 border border-slate-700 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-amber-400 flex items-center gap-1.5 shadow-sm';
+    ? 'bg-[var(--ae-mint-soft)] text-[var(--ae-mint)] border border-[rgba(22,163,74,0.22)]'
+    : 'bg-[var(--ae-amber-soft)] text-[var(--ae-amber)] border border-[rgba(180,83,9,0.2)]';
 
   const dotClass = isSyncing
-    ? 'w-2 h-2 rounded-full bg-amber-400 animate-pulse'
+    ? 'w-2 h-2 rounded-full bg-[var(--ae-coral)] ae-dot-blink shadow-[0_0_6px_rgba(239,100,65,0.65)]'
     : isCloudOk
-    ? 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse'
-    : 'w-2 h-2 rounded-full bg-amber-400';
+    ? 'w-2 h-2 rounded-full bg-[#22c55e] ae-dot-blink shadow-[0_0_6px_rgba(34,197,94,0.65)]'
+    : 'w-2 h-2 rounded-full bg-[#f59e0b] ae-dot-blink shadow-[0_0_6px_rgba(245,158,11,0.65)]';
 
   const iconClass = isSyncing
-    ? 'fa-solid fa-arrows-rotate fa-spin text-amber-400 ae-icon-polished'
+    ? 'fa-solid fa-arrows-rotate fa-spin ae-icon-polished'
     : isCloudOk
-    ? 'fa-solid fa-cloud text-emerald-400 ae-icon-polished'
-    : 'fa-solid fa-hard-drive text-amber-400 ae-icon-polished';
+    ? 'fa-solid fa-cloud ae-icon-polished'
+    : 'fa-solid fa-hard-drive ae-icon-polished';
 
   const openSecurityModal = () => {
     setNewSiteCode('');
@@ -79,51 +79,52 @@ export const Header: React.FC = React.memo(() => {
 
   return (
     <>
-      <header className="bg-slate-900 border-b border-slate-800 sticky top-0 z-40 no-print">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 flex flex-wrap justify-between items-center gap-3">
-          <div className="flex items-center gap-3">
-            <div className="ae-brandmark" aria-label="Associate Engineers logo">
-              <svg viewBox="0 0 52 52" role="img" aria-label="AE monogram">
-                <defs>
-                  <linearGradient
-                    id="aeBrandGradient"
-                    x1="0"
-                    y1="0"
-                    x2="1"
-                    y2="1"
-                  >
-                    <stop offset="0" stopColor="#66e8ff" />
-                    <stop offset="1" stopColor="#8275ff" />
-                  </linearGradient>
-                </defs>
+      <header className="ae-top-header sticky top-0 z-40 no-print">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex flex-wrap justify-between items-center gap-2.5">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shrink-0 shadow-[var(--ae-shadow-coral)]"
+              style={{
+                background: 'linear-gradient(135deg, #ef6441 0%, #f58b6e 100%)',
+              }}
+              aria-label="Associate Engineers logo"
+            >
+              <svg
+                viewBox="0 0 52 52"
+                className="w-6 h-6"
+                role="img"
+                aria-label="AE monogram"
+              >
                 <path
-                  d="M26 3 47 15v22L26 49 5 37V15Z"
+                  d="M26 4 46 15.5v21L26 48 6 36.5v-21Z"
                   fill="none"
-                  stroke="url(#aeBrandGradient)"
-                  strokeWidth="2.5"
+                  stroke="#ffffff"
+                  strokeWidth="2.8"
+                  strokeLinejoin="round"
                 />
                 <path
-                  d="M14 34 24 14h5l10 20h-6l-2.1-4.5h-9.2L19.5 34Zm9.7-9h5.1l-2.6-5.7Z"
-                  fill="url(#aeBrandGradient)"
+                  fillRule="evenodd"
+                  d="M12.5 33 17.6 19h2.9l5 14h-3.1l-1-2.9h-4.7l-1 2.9Zm6.6-10.5-1.5 4.8h3Z"
+                  fill="#ffffff"
                 />
                 <path
-                  d="M32 14h8v4h-8zM34 21h6v3.5h-6z"
-                  fill="#66e8ff"
+                  d="M28 19h10.8v2.8h-7.8v2.8h6.4v2.8h-6.4v2.8h7.8V33H28Z"
+                  fill="#ffffff"
                 />
               </svg>
             </div>
 
-            <div>
-              <h1 className="font-extrabold text-base sm:text-xl tracking-tight text-white flex items-center gap-2">
+            <div className="min-w-0">
+              <h1 className="font-bold text-[13px] sm:text-[15px] tracking-tight text-[var(--ae-text)] truncate">
                 ASSOCIATE ENGINEERS
               </h1>
-              <p className="text-[10px] sm:text-xs text-amber-500 font-medium tracking-wide uppercase">
+              <p className="text-[10px] sm:text-[11px] text-[var(--ae-coral-text)] font-semibold tracking-wide truncate">
                 Project Execution &amp; Control Hub
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
             <button
               type="button"
               id="theme-toggle-btn"
@@ -135,12 +136,12 @@ export const Header: React.FC = React.memo(() => {
               }
               aria-label="Toggle Light or Dark Mode"
               aria-pressed={theme === 'light'}
-              className="ae-theme-toggle-btn"
+              className="ae-btn-white !min-h-[34px] !h-[34px] !px-3 text-[11.5px]"
             >
               <i
                 id="theme-toggle-icon"
                 className={`fa-solid ${
-                  theme === 'light' ? 'fa-moon' : 'fa-sun'
+                  theme === 'light' ? 'fa-moon text-[var(--ae-lavender-text)]' : 'fa-sun text-[var(--ae-coral)]'
                 } ae-icon-polished`}
               />
               <span id="theme-toggle-label" className="hidden sm:inline">
@@ -148,10 +149,13 @@ export const Header: React.FC = React.memo(() => {
               </span>
             </button>
 
-            <div id="cloud-sync-badge" className={badgeClass}>
+            <div
+              id="cloud-sync-badge"
+              className={`${badgeStyleClass} h-[34px] px-3 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1.5`}
+            >
               <span id="sync-status-dot" className={dotClass} />
               <i id="sync-status-icon" className={iconClass} />
-              <span id="sync-status-text" className="hidden sm:inline">
+              <span id="sync-status-text" className="hidden md:inline whitespace-nowrap">
                 {syncStatus.text}
               </span>
             </div>
@@ -162,22 +166,25 @@ export const Header: React.FC = React.memo(() => {
               onClick={installPWA}
               className={`${
                 canInstallPWA ? 'inline-flex' : 'hidden'
-              } bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 border border-amber-500/40 text-xs px-3 py-1.5 rounded-lg font-semibold transition items-center gap-1.5`}
+              } ae-btn-coral !min-h-[34px] !h-[34px] !px-3.5 text-[11.5px]`}
             >
-              <i className="fa-solid fa-download text-white ae-icon-polished" />
+              <i className="fa-solid fa-download ae-icon-polished" />
               <span>Install App</span>
             </button>
 
             {activeSite && (
               <div
                 id="header-user-section"
-                className="flex items-center gap-2 sm:gap-2.5"
+                className="flex items-center gap-1.5 sm:gap-2"
               >
-                <div className="bg-slate-800/80 border border-slate-700/80 px-3 py-1.5 rounded-lg text-xs flex items-center gap-2">
-                  <span className="text-slate-400 hidden sm:inline">Site:</span>
+                <div className="h-[34px] px-3 rounded-full bg-[var(--ae-surface-solid)] border border-[var(--ae-border-strong)] shadow-[var(--ae-shadow-sm)] text-[12px] inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-[var(--ae-coral)] hidden sm:inline-block" />
+                  <span className="text-[var(--ae-text-muted)] hidden sm:inline">
+                    Site:
+                  </span>
                   <strong
                     id="active-site-display"
-                    className="text-amber-400 font-semibold max-w-[140px] sm:max-w-none truncate"
+                    className="text-[var(--ae-text)] font-semibold max-w-[105px] sm:max-w-[180px] truncate"
                   >
                     {activeSite.name}
                   </strong>
@@ -189,9 +196,9 @@ export const Header: React.FC = React.memo(() => {
                     id="header-site-code-btn"
                     onClick={openSecurityModal}
                     title="Reset Supervisor Site Access Code"
-                    className="ae-site-code-btn bg-cyan-950/50 hover:bg-cyan-900/60 text-cyan-300 border border-cyan-700/50 text-xs px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg transition flex items-center gap-1.5 font-semibold"
+                    className="ae-btn-white !min-h-[34px] !h-[34px] !px-3 text-[11.5px]"
                   >
-                    <i className="fa-solid fa-key text-cyan-300 ae-icon-polished" />
+                    <i className="fa-solid fa-key text-[var(--ae-coral)] ae-icon-polished" />
                     <span className="hidden sm:inline">Site Code</span>
                   </button>
                 )}
@@ -199,9 +206,10 @@ export const Header: React.FC = React.memo(() => {
                 <button
                   type="button"
                   onClick={logout}
-                  className="ae-btn-logout bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-800/50 text-xs px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg transition flex items-center gap-1.5"
+                  title="Logout"
+                  className="ae-btn-rose !min-h-[34px] !h-[34px] !px-3 text-[11.5px]"
                 >
-                  <i className="fa-solid fa-right-from-bracket text-white ae-icon-polished" />
+                  <i className="fa-solid fa-right-from-bracket ae-icon-polished" />
                   <span className="hidden sm:inline">Logout</span>
                 </button>
               </div>
@@ -216,43 +224,50 @@ export const Header: React.FC = React.memo(() => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="site-security-modal-title"
-          className="ae-security-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/35 backdrop-blur-sm"
           onClick={(e) => {
             if (e.target === e.currentTarget) closeSecurityModal();
           }}
         >
-          <div className="ae-security-modal-card w-full max-w-md rounded-2xl bg-slate-900 border border-slate-700/80 p-5 sm:p-6 shadow-2xl">
+          <div className="ae-flow-card w-full max-w-md p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-3 mb-4">
-              <div>
-                <h3
-                  id="site-security-modal-title"
-                  className="text-base sm:text-lg font-bold text-white flex items-center gap-2"
-                >
-                  <i className="fa-solid fa-key text-cyan-400 ae-icon-polished" />
-                  Reset Site Access Code
-                </h3>
-                <p className="text-xs text-slate-400 mt-1">
-                  Site: <strong className="text-amber-300">{activeSite.name}</strong>
-                </p>
+              <div className="flex items-center gap-3">
+                <span className="w-10 h-10 rounded-full bg-[var(--ae-coral-soft)] text-[var(--ae-coral)] flex items-center justify-center shrink-0">
+                  <i className="fa-solid fa-key ae-icon-polished" />
+                </span>
+                <div>
+                  <h3
+                    id="site-security-modal-title"
+                    className="text-base sm:text-lg font-bold text-[var(--ae-text)]"
+                  >
+                    Reset Site Access Code
+                  </h3>
+                  <p className="text-xs text-[var(--ae-text-muted)] mt-0.5">
+                    Site:{' '}
+                    <strong className="text-[var(--ae-coral-text)]">
+                      {activeSite.name}
+                    </strong>
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={closeSecurityModal}
                 aria-label="Close modal"
-                className="ae-modal-close-btn w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition"
+                className="ae-icon-circle-btn"
               >
                 <i className="fa-solid fa-xmark" />
               </button>
             </div>
 
-            <div className="ae-auth-subpanel rounded-xl border border-amber-500/30 bg-amber-950/30 p-3 text-xs text-amber-200 mb-4 leading-relaxed">
+            <div className="rounded-2xl border border-[rgba(239,100,65,0.2)] bg-[var(--ae-coral-soft)] p-3.5 text-xs text-[var(--ae-text)] mb-4 leading-relaxed">
               Updating this code immediately revokes the previous supervisor code
               and logs out old supervisor sessions on this site.
             </div>
 
             {modalError && (
-              <div className="mb-3 text-xs text-rose-300 bg-rose-950/70 border border-rose-800/80 p-3 rounded-xl flex items-start gap-2">
-                <i className="fa-solid fa-circle-exclamation text-rose-400 mt-0.5 ae-icon-polished" />
+              <div className="mb-3 text-xs text-[var(--ae-rose)] bg-[var(--ae-rose-soft)] border border-[rgba(225,29,72,0.22)] p-3 rounded-2xl flex items-start gap-2">
+                <i className="fa-solid fa-circle-exclamation mt-0.5 ae-icon-polished" />
                 <span>{modalError}</span>
               </div>
             )}
@@ -261,7 +276,7 @@ export const Header: React.FC = React.memo(() => {
               <div>
                 <label
                   htmlFor="modal-new-site-code"
-                  className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5"
+                  className="ae-field-label"
                 >
                   New Site Access Code (Min 4 Chars)
                 </label>
@@ -282,7 +297,7 @@ export const Header: React.FC = React.memo(() => {
                     value={newSiteCode}
                     onChange={(e) => setNewSiteCode(e.target.value)}
                     placeholder="Enter new Site Access Code"
-                    className={`w-full bg-slate-800 border border-slate-700 rounded-xl pl-4 pr-11 py-3 text-slate-100 focus:outline-none focus:border-cyan-400 text-sm${
+                    className={`ae-input pr-11${
                       showNewCode ? '' : ' ae-masked-code'
                     }`}
                   />
@@ -301,18 +316,18 @@ export const Header: React.FC = React.memo(() => {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-1">
+              <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={closeSecurityModal}
-                  className="ae-auth-secondary-btn px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-300 border border-slate-700 hover:bg-slate-800 transition"
+                  className="ae-btn-white"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingCode}
-                  className="ae-modal-primary-btn px-4 py-2.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-lg transition flex items-center gap-1.5"
+                  className="ae-btn-ink"
                 >
                   <i className="fa-solid fa-shield-check ae-icon-polished" />
                   <span>{savingCode ? 'Updating...' : 'Update Site Code'}</span>

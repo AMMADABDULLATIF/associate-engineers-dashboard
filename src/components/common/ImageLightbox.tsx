@@ -103,14 +103,14 @@ export const ImageLightbox: React.FC = () => {
   return (
     <div
       id="site-image-viewer"
-      className="fixed inset-0 z-[70] bg-slate-950/95 backdrop-blur-md flex flex-col"
+      className="fixed inset-0 z-[70] bg-zinc-950/92 backdrop-blur-md flex flex-col"
       role="dialog"
       aria-modal="true"
       aria-label="Site photo viewer"
     >
-      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800">
-        <div className="text-sm font-semibold text-white">
-          <i className="fa-solid fa-images text-amber-400 mr-2 ae-icon-polished" />
+      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10">
+        <div className="text-sm font-semibold text-white flex items-center gap-2">
+          <i className="fa-solid fa-images text-[var(--ae-coral)] ae-icon-polished" />
           <span id="site-image-viewer-counter">
             Photo {safeIdx + 1} of {images.length}
           </span>
@@ -180,7 +180,7 @@ export const ImageLightbox: React.FC = () => {
           id="site-image-viewer-image"
           src={images[safeIdx]}
           alt={`Site progress photo ${safeIdx + 1}`}
-          className="max-w-full max-h-full rounded-lg shadow-2xl"
+          className="max-w-full max-h-full rounded-2xl shadow-2xl"
           style={{ transform: `scale(${zoom})` }}
         />
 
@@ -196,7 +196,7 @@ export const ImageLightbox: React.FC = () => {
           <i className="fa-solid fa-chevron-right ae-icon-polished" />
         </button>
 
-        <p className="absolute bottom-3 left-0 right-0 text-center text-xs text-slate-400 pointer-events-none">
+        <p className="absolute bottom-3 left-0 right-0 text-center text-xs text-zinc-400 pointer-events-none">
           Swipe left/right to change photo · Pinch or use +/− to zoom ·
           Double-click to zoom
         </p>

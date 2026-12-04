@@ -56,9 +56,9 @@ function writeJson(key: string, value: unknown): boolean {
 export function getStoredTheme(): ThemeMode {
   try {
     const saved = localStorage.getItem(STORAGE_KEYS.THEME);
-    return saved === 'light' ? 'light' : 'dark';
+    return saved === 'dark' ? 'dark' : 'light';
   } catch {
-    return 'dark';
+    return 'light';
   }
 }
 

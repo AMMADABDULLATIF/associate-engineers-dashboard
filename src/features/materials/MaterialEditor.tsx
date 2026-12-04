@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { DateInput } from '../../components/common/DateInput';
 import {
   MATERIAL_NAME_SUGGESTIONS,
   QUICK_MATERIAL_PRESETS,
@@ -202,27 +203,32 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
   return (
     <section
       id="material-edit-screen"
-      className="ae-milestone-editor space-y-6"
+      className="space-y-5"
       aria-labelledby="material-editor-title"
     >
-      <div className="ae-editor-topbar">
-        <button type="button" onClick={onClose} className="ae-editor-back">
-          <i className="fa-solid fa-arrow-left ae-icon-polished" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button type="button" onClick={onClose} className="ae-btn-white">
+          <i className="fa-solid fa-arrow-left text-[var(--ae-coral)] ae-icon-polished" />
           <span>{backLabel}</span>
         </button>
-        <span className="ae-editor-kicker">SITE STORE & MATERIALS</span>
+        <span className="ae-tag ae-tag-coral-soft">SITE STORE &amp; MATERIALS</span>
       </div>
 
-      <div className="ae-editor-hero">
-        <div className="ae-editor-icon">
-          <i className="fa-solid fa-boxes-stacked ae-icon-polished" />
+      <div className="ae-flow-card p-5 sm:p-6 flex items-center gap-4">
+        <div className="w-12 h-12 rounded-full bg-[var(--ae-coral-soft)] text-[var(--ae-coral)] flex items-center justify-center shrink-0">
+          <i className="fa-solid fa-boxes-stacked text-lg ae-icon-polished" />
         </div>
-        <div>
-          <p className="ae-editor-eyebrow">SITE STORE WORKSPACE</p>
-          <h2 id="material-editor-title">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold text-[var(--ae-coral-text)] uppercase tracking-wider">
+            Site Store Workspace
+          </p>
+          <h2
+            id="material-editor-title"
+            className="text-lg sm:text-xl font-bold text-[var(--ae-text)] mt-0.5"
+          >
             {entry ? 'Edit Material' : 'Add Material'}
           </h2>
-          <p className="ae-editor-description">
+          <p className="text-xs text-[var(--ae-text-muted)] mt-0.5">
             Record incoming material deliveries, site consumption, and minimum
             stock safety thresholds.
           </p>
@@ -232,46 +238,66 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
       <form
         id="material-form"
         onSubmit={handleSubmit}
-        className="ae-editor-form"
+        className="space-y-5"
       >
         {/* Section 01: Material Details */}
-        <div className="ae-editor-section-block">
-          <div className="ae-editor-section-title">
-            <span>01</span>
+        <div className="ae-flow-card p-5 sm:p-6 space-y-5">
+          <div className="flex items-center gap-3 pb-3 border-b border-[var(--ae-border)]">
+            <span className="ae-count-badge !w-7 !h-7">01</span>
             <div>
-              <h3>Material Details</h3>
-              <p>
+              <h3 className="text-sm sm:text-base font-bold text-[var(--ae-text)]">
+                Material Details
+              </h3>
+              <p className="text-xs text-[var(--ae-text-muted)]">
                 Identify the construction material, category, unit, and
                 transaction date.
               </p>
             </div>
           </div>
 
-          <div className="mat-chip-row">
-            <span className="text-[10px] text-slate-400 uppercase tracking-wider w-full font-semibold">
+          <div className="space-y-2">
+            <span className="text-[11px] font-semibold text-[var(--ae-text-muted)] block">
               Quick suggestions (click to fill):
             </span>
-            {QUICK_MATERIAL_PRESETS.map((preset) => (
-              <button
-                key={preset.name}
-                type="button"
-                onClick={() =>
-                  handleSelectPreset(preset.name, preset.category, preset.unit)
-                }
-                className="bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] px-3 py-1.5 rounded-full border border-slate-700 transition"
-              >
-                {preset.label}
-              </button>
-            ))}
+            <div className="flex flex-wrap gap-2">
+              {QUICK_MATERIAL_PRESETS.map((preset) => {
+                const active =
+                  materialName.trim().toLowerCase() ===
+                  preset.name.toLowerCase();
+                return (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    onClick={() =>
+                      handleSelectPreset(
+                        preset.name,
+                        preset.category,
+                        preset.unit
+                      )
+                    }
+                    className={
+                      active
+                        ? 'ae-btn-coral !min-h-[30px] !px-3 text-[11.5px]'
+                        : 'ae-btn-white !min-h-[30px] !px-3 text-[11.5px]'
+                    }
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
             <div className="sm:col-span-2">
-              <label htmlFor="mat-form-name">
+              <label
+                htmlFor="mat-form-name"
+                className="ae-field-label justify-between"
+              >
                 <span>
-                  Material Name <b>*</b>
+                  Material Name <span className="text-[var(--ae-rose)]">*</span>
                 </span>
-                <span className="text-[10px] text-amber-400 font-semibold">
+                <span className="ae-tag ae-tag-coral-soft !py-0.5 !px-2 text-[10px]">
                   Required
                 </span>
               </label>
@@ -284,6 +310,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
                 onChange={(e) => handleMaterialNameChange(e.target.value)}
                 placeholder="Search or enter material name (e.g. Cement (OPC - 50kg Bags))"
                 autoComplete="off"
+                className="ae-input"
               />
               <datalist id="material-suggestions">
                 {allMaterialSuggestions.map((item) => (
@@ -293,7 +320,9 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
             </div>
 
             <div>
-              <label htmlFor="mat-form-category">Material Category</label>
+              <label htmlFor="mat-form-category" className="ae-field-label">
+                Material Category
+              </label>
               <input
                 type="text"
                 id="mat-form-category"
@@ -301,6 +330,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 placeholder="Select or enter category"
+                className="ae-input"
               />
               <datalist id="category-suggestions">
                 {SITE_STORAGE_CATEGORIES.map((cat) => (
@@ -310,11 +340,15 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
             </div>
 
             <div>
-              <label htmlFor="mat-form-unit">
+              <label
+                htmlFor="mat-form-unit"
+                className="ae-field-label justify-between"
+              >
                 <span>
-                  Measurement Unit <b>*</b>
+                  Measurement Unit{' '}
+                  <span className="text-[var(--ae-rose)]">*</span>
                 </span>
-                <span className="text-[10px] text-amber-400 font-semibold">
+                <span className="ae-tag ae-tag-coral-soft !py-0.5 !px-2 text-[10px]">
                   Required
                 </span>
               </label>
@@ -326,6 +360,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
                 value={unit}
                 onChange={(e) => setUnit(e.target.value)}
                 placeholder="Select or type unit (e.g. Bags, Tons, Cft)"
+                className="ae-input"
               />
               <datalist id="unit-suggestions">
                 {UNIT_SUGGESTIONS.map((u) => (
@@ -335,44 +370,48 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
             </div>
 
             <div className="sm:col-span-2">
-              <label htmlFor="mat-form-date">
-                Material Date <b>*</b>
+              <label htmlFor="mat-form-date" className="ae-field-label">
+                Material Date <span className="text-[var(--ae-rose)]">*</span>
               </label>
-              <input
-                type="date"
+              <DateInput
                 id="mat-form-date"
                 required
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={setDate}
+                className="ae-input"
               />
             </div>
           </div>
         </div>
 
         {/* Section 02: Stock & Quantity */}
-        <div className="ae-editor-section-block">
-          <div className="ae-editor-section-title">
-            <span>02</span>
-            <div className="flex-1 flex flex-wrap items-center justify-between gap-2">
+        <div className="ae-flow-card p-5 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--ae-border)]">
+            <div className="flex items-center gap-3">
+              <span className="ae-count-badge !w-7 !h-7">02</span>
               <div>
-                <h3>Stock & Quantity</h3>
-                <p>
+                <h3 className="text-sm sm:text-base font-bold text-[var(--ae-text)]">
+                  Stock &amp; Quantity
+                </h3>
+                <p className="text-xs text-[var(--ae-text-muted)]">
                   Enter opening balance, incoming receipt, site consumption, and
                   alert threshold.
                 </p>
               </div>
-              <span
-                id="mat-auto-opening-hint"
-                className="text-[11px] text-slate-400 italic"
-              >
-                {openingHint}
-              </span>
             </div>
+            <span
+              id="mat-auto-opening-hint"
+              className="ae-tag ae-tag-lavender-soft"
+            >
+              {openingHint}
+            </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
-              <label htmlFor="mat-form-opening">Opening Stock</label>
+              <label htmlFor="mat-form-opening" className="ae-field-label">
+                Opening Stock
+              </label>
               <input
                 type="number"
                 id="mat-form-opening"
@@ -381,12 +420,16 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
                 value={openingStock}
                 onChange={(e) => setOpeningStock(e.target.value)}
                 placeholder="0"
+                className="ae-input tabular-nums"
               />
             </div>
 
             <div>
-              <label htmlFor="mat-form-received">
-                <span className="text-emerald-400">Received (+In)</span>
+              <label
+                htmlFor="mat-form-received"
+                className="ae-field-label text-[var(--ae-mint)]"
+              >
+                Received (+In)
               </label>
               <input
                 type="number"
@@ -396,12 +439,16 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
                 value={receivedQty}
                 onChange={(e) => setReceivedQty(e.target.value)}
                 placeholder="0"
+                className="ae-input tabular-nums"
               />
             </div>
 
             <div>
-              <label htmlFor="mat-form-used">
-                <span className="text-amber-400">Used (-Out)</span>
+              <label
+                htmlFor="mat-form-used"
+                className="ae-field-label text-[var(--ae-coral-text)]"
+              >
+                Used (-Out)
               </label>
               <input
                 type="number"
@@ -411,12 +458,16 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
                 value={usedQty}
                 onChange={(e) => setUsedQty(e.target.value)}
                 placeholder="0"
+                className="ae-input tabular-nums"
               />
             </div>
 
             <div>
-              <label htmlFor="mat-form-min-alert">
-                <span className="text-rose-300">Min Alert Limit</span>
+              <label
+                htmlFor="mat-form-min-alert"
+                className="ae-field-label text-[var(--ae-rose)]"
+              >
+                Min Alert Limit
               </label>
               <input
                 type="number"
@@ -426,28 +477,27 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
                 value={minAlertLimit}
                 onChange={(e) => setMinAlertLimit(e.target.value)}
                 placeholder="0"
+                className="ae-input tabular-nums"
               />
             </div>
           </div>
 
           {/* Live Calculated Balance Bar */}
-          <div className="mat-balance-bar">
-            <div className="text-xs">
-              <span className="text-slate-400">Balance Formula:</span>
-              <code className="text-[11px] text-slate-300 bg-slate-800 px-2 py-0.5 rounded ml-1.5">
+          <div className="ae-sub-card p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-[var(--ae-text-muted)] flex flex-wrap items-center gap-2">
+              <span>Balance Formula:</span>
+              <code className="px-2.5 py-1 rounded-full bg-[var(--ae-surface-solid)] border border-[var(--ae-border)] text-[var(--ae-text)] font-medium text-[11px]">
                 Opening + Received - Used
               </code>
             </div>
-            <div className="mat-balance-current">
-              <span className="text-xs text-slate-300 font-medium">
+            <div className="flex items-center gap-2.5">
+              <span className="text-xs text-[var(--ae-text-muted)] font-semibold">
                 Current Balance:
               </span>
               <span
                 id="mat-live-balance-badge"
-                className={`font-bold text-sm px-3 py-1 rounded-lg border ${
-                  isLiveLowStock
-                    ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                    : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                className={`ae-tag text-sm !px-3.5 !py-1.5 font-bold tabular-nums ${
+                  isLiveLowStock ? 'ae-tag-rose' : 'ae-tag-mint'
                 }`}
               >
                 {liveBalance} {displayUnit}
@@ -458,9 +508,9 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
           {isLiveLowStock && (
             <div
               id="mat-live-low-stock-warning"
-              className="mat-low-alert-inline text-xs text-rose-300 bg-rose-950/70 border border-rose-800/80"
+              className="rounded-2xl px-4 py-3 text-xs text-[var(--ae-rose)] bg-[var(--ae-rose-soft)] border border-[rgba(225,29,72,0.2)] flex items-center gap-2.5"
             >
-              <i className="fa-solid fa-triangle-exclamation text-rose-400 ae-icon-polished" />
+              <i className="fa-solid fa-triangle-exclamation ae-icon-polished" />
               <span>
                 <strong>Low Stock Alert:</strong> Calculated balance is below
                 the minimum safety threshold.
@@ -470,21 +520,25 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
         </div>
 
         {/* Section 03: Supplier & Remarks */}
-        <div className="ae-editor-section-block">
-          <div className="ae-editor-section-title">
-            <span>03</span>
+        <div className="ae-flow-card p-5 sm:p-6 space-y-5">
+          <div className="flex items-center gap-3 pb-3 border-b border-[var(--ae-border)]">
+            <span className="ae-count-badge !w-7 !h-7">03</span>
             <div>
-              <h3>Supplier & Remarks</h3>
-              <p>
+              <h3 className="text-sm sm:text-base font-bold text-[var(--ae-text)]">
+                Supplier &amp; Remarks
+              </h3>
+              <p className="text-xs text-[var(--ae-text-muted)]">
                 Optional supplier details and site delivery or consumption
                 notes.
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
             <div>
-              <label htmlFor="mat-form-supplier">Supplier / Vendor Name</label>
+              <label htmlFor="mat-form-supplier" className="ae-field-label">
+                Supplier / Vendor Name
+              </label>
               <input
                 type="text"
                 id="mat-form-supplier"
@@ -493,6 +547,7 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
                 value={supplier}
                 onChange={(e) => setSupplier(e.target.value)}
                 placeholder="Select or type supplier (e.g. Bestway Cement)"
+                className="ae-input"
               />
               <datalist id="supplier-suggestions">
                 {allSupplierSuggestions.map((s) => (
@@ -501,39 +556,41 @@ export const MaterialEditor: React.FC<MaterialEditorProps> = ({
               </datalist>
             </div>
             <div>
-              <label htmlFor="mat-form-note">Note / Delivery Remarks</label>
+              <label htmlFor="mat-form-note" className="ae-field-label">
+                Note / Delivery Remarks
+              </label>
               <input
                 type="text"
                 id="mat-form-note"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="e.g. Batch 4 for 3rd floor slab casting"
+                className="ae-input"
               />
             </div>
           </div>
-        </div>
 
-        <div className="ae-editor-footer">
-          <p>
-            <i className="fa-solid fa-cloud-arrow-up ae-icon-polished" />{' '}
-            Changes are saved to the active site&apos;s store inventory record.
-          </p>
-          <div className="ae-editor-actions">
-            <button
-              type="button"
-              onClick={onClose}
-              className="ae-editor-cancel"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              id="mat-form-save-btn"
-              className="ae-editor-save"
-            >
-              <i className="fa-solid fa-check ae-icon-polished" />
-              <span>{entry ? 'Update Material' : 'Save Material'}</span>
-            </button>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-[var(--ae-border)]">
+            <p className="text-xs text-[var(--ae-text-muted)] flex items-center gap-2">
+              <i className="fa-solid fa-cloud-arrow-up text-[var(--ae-coral)] ae-icon-polished" />
+              <span>
+                Changes are saved to the active site&apos;s store inventory
+                record.
+              </span>
+            </p>
+            <div className="flex items-center gap-2.5 justify-end">
+              <button type="button" onClick={onClose} className="ae-btn-white">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                id="mat-form-save-btn"
+                className="ae-btn-ink"
+              >
+                <i className="fa-solid fa-check ae-icon-polished" />
+                <span>{entry ? 'Update Material' : 'Save Material'}</span>
+              </button>
+            </div>
           </div>
         </div>
       </form>

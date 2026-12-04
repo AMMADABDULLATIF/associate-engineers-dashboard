@@ -78,30 +78,37 @@ export const BalanceSheetScreen: React.FC<BalanceSheetScreenProps> = ({
   return (
     <section
       id="material-balance-screen"
-      className="ae-milestone-editor space-y-6"
+      className="space-y-5"
       aria-labelledby="balance-sheet-title"
     >
-      <div className="ae-editor-topbar">
-        <button type="button" onClick={onBack} className="ae-editor-back">
-          <i className="fa-solid fa-arrow-left ae-icon-polished" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button type="button" onClick={onBack} className="ae-btn-white">
+          <i className="fa-solid fa-arrow-left text-[var(--ae-coral)] ae-icon-polished" />
           <span>Back to Site Store</span>
         </button>
-        <button type="button" onClick={onAddNew} className="ae-editor-save">
+        <button type="button" onClick={onAddNew} className="ae-btn-ink">
           <i className="fa-solid fa-plus ae-icon-polished" />
           <span>Add Material</span>
         </button>
       </div>
 
-      <div className="ae-editor-hero">
-        <div className="ae-editor-icon">
-          <i className="fa-solid fa-table-list ae-icon-polished" />
+      <div className="ae-flow-card p-5 sm:p-6 flex items-center gap-4">
+        <div className="w-12 h-12 rounded-full bg-[var(--ae-coral-soft)] text-[var(--ae-coral)] flex items-center justify-center shrink-0">
+          <i className="fa-solid fa-table-list text-lg ae-icon-polished" />
         </div>
-        <div>
-          <p className="ae-editor-eyebrow">SITE STORE LEDGER</p>
-          <h2 id="balance-sheet-title">Balance Sheet</h2>
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold text-[var(--ae-coral-text)] uppercase tracking-wider">
+            Site Store Ledger
+          </p>
+          <h2
+            id="balance-sheet-title"
+            className="text-lg sm:text-xl font-bold text-[var(--ae-text)] mt-0.5"
+          >
+            Balance Sheet
+          </h2>
           <p
-            className="ae-editor-description"
             id="balance-sheet-site-subtitle"
+            className="text-xs text-[var(--ae-text-muted)] mt-0.5"
           >
             {activeSite
               ? `Comprehensive ledger of material inwards, consumption, and store balances for ${activeSite.name}.`
@@ -110,16 +117,16 @@ export const BalanceSheetScreen: React.FC<BalanceSheetScreenProps> = ({
         </div>
       </div>
 
-      <div className="ae-editor-form space-y-5">
+      <div className="ae-flow-card p-5 sm:p-6 space-y-5">
         {/* Responsive Filter & Search Toolbar */}
-        <div className="ae-bs-toolbar">
-          <div className="ae-bs-filters">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pb-4 border-b border-[var(--ae-border)]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 flex-1">
             <div className="ae-search-wrap">
               <i className="fa-solid fa-magnifying-glass ae-icon-polished" />
               <input
                 type="text"
                 id="bs-search-input"
-                placeholder="Search"
+                placeholder="Search..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="ae-search-input"
@@ -130,14 +137,16 @@ export const BalanceSheetScreen: React.FC<BalanceSheetScreenProps> = ({
               id="bs-filter-date"
               value={dateFilter}
               onChange={setDateFilter}
-              placeholder="mm/dd/yyyy"
+              placeholder="Filter by date"
               title="Filter by date"
+              className="ae-input !min-h-[38px] !rounded-full !text-xs"
             />
 
             <select
               id="bs-filter-category"
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
+              className="ae-input !min-h-[38px] !h-[38px] !py-0 !rounded-full !text-xs"
             >
               <option value="">All Categories</option>
               {SITE_STORAGE_CATEGORIES.map((cat) => (
@@ -151,6 +160,7 @@ export const BalanceSheetScreen: React.FC<BalanceSheetScreenProps> = ({
               id="bs-filter-supplier"
               value={supplierFilter}
               onChange={(e) => setSupplierFilter(e.target.value)}
+              className="ae-input !min-h-[38px] !h-[38px] !py-0 !rounded-full !text-xs"
             >
               <option value="">All Suppliers</option>
               {suppliers.map((sup) => (
@@ -164,9 +174,9 @@ export const BalanceSheetScreen: React.FC<BalanceSheetScreenProps> = ({
           <button
             type="button"
             onClick={clearFilters}
-            className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-xl text-xs font-semibold transition inline-flex items-center justify-center gap-2 whitespace-nowrap"
+            className="ae-btn-white !min-h-[38px] shrink-0 whitespace-nowrap"
           >
-            <i className="fa-solid fa-rotate-left ae-icon-polished" />
+            <i className="fa-solid fa-rotate-left text-[var(--ae-coral)] ae-icon-polished" />
             <span>Clear Filters</span>
           </button>
         </div>
@@ -174,43 +184,38 @@ export const BalanceSheetScreen: React.FC<BalanceSheetScreenProps> = ({
         {paginatedItems.length === 0 ? (
           <div
             id="bs-empty-state"
-            className="py-12 text-center text-slate-500"
+            className="ae-sub-card py-12 px-4 text-center text-[var(--ae-text-muted)]"
           >
-            <i className="fa-solid fa-table-list text-3xl mb-2 block ae-icon-polished" />
-            <p className="text-xs font-medium">
+            <i className="fa-solid fa-table-list text-3xl mb-2.5 block opacity-60 ae-icon-polished" />
+            <p className="text-sm font-semibold text-[var(--ae-text)]">
               No material ledger records match your search or filter.
             </p>
           </div>
         ) : (
           <>
             {/* Desktop Table View */}
-            <div className="ae-bs-desktop-table custom-scrollbar">
-              <table className="w-full text-xs text-left min-w-[780px]">
-                <thead className="bg-slate-800 text-slate-300 uppercase tracking-wider font-semibold">
+            <div className="ae-table-wrap custom-scrollbar hidden md:block">
+              <table className="ae-table min-w-[780px]">
+                <thead>
                   <tr>
-                    <th className="p-3">Date</th>
-                    <th className="p-3">Category</th>
-                    <th className="p-3">Material Name</th>
-                    <th className="p-3 text-right">Opening Qty</th>
-                    <th className="p-3 text-right text-emerald-400">
+                    <th>Date</th>
+                    <th>Category</th>
+                    <th>Material Name</th>
+                    <th className="text-right">Opening Qty</th>
+                    <th className="text-right !text-[var(--ae-mint)]">
                       Received (+In)
                     </th>
-                    <th className="p-3 text-right text-amber-400">
+                    <th className="text-right !text-[var(--ae-coral-text)]">
                       Used (-Out)
                     </th>
-                    <th className="p-3 text-right font-bold text-slate-100">
-                      Total Balance
-                    </th>
-                    <th className="p-3 text-center">Unit</th>
-                    <th className="p-3">Supplier</th>
-                    <th className="p-3 text-center">Alert</th>
-                    <th className="p-3 text-center">Actions</th>
+                    <th className="text-right">Total Balance</th>
+                    <th className="text-center">Unit</th>
+                    <th>Supplier</th>
+                    <th className="text-center">Alert</th>
+                    <th className="text-center">Actions</th>
                   </tr>
                 </thead>
-                <tbody
-                  id="bs-tbody"
-                  className="divide-y divide-slate-800 text-slate-200"
-                >
+                <tbody id="bs-tbody">
                   {paginatedItems.map((m) => {
                     const opening = Number(m.openingStock) || 0;
                     const received = Number(m.receivedQty) || 0;
@@ -224,49 +229,53 @@ export const BalanceSheetScreen: React.FC<BalanceSheetScreenProps> = ({
 
                     return (
                       <tr key={m.id}>
-                        <td className="p-3 whitespace-nowrap">{m.date}</td>
-                        <td className="p-3 whitespace-nowrap">
-                          <span className="ae-cat-tag">
+                        <td className="whitespace-nowrap tabular-nums">
+                          {m.date}
+                        </td>
+                        <td className="whitespace-nowrap">
+                          <span className="ae-tag ae-tag-lavender-soft">
                             {m.category || 'General'}
                           </span>
                         </td>
-                        <td className="p-3 font-semibold text-white">
+                        <td className="font-semibold text-[var(--ae-text)]">
                           <div>{m.materialName}</div>
                           {m.note && (
-                            <div className="text-[10px] text-slate-400 italic font-normal mt-0.5">
+                            <div className="text-[11px] text-[var(--ae-text-muted)] italic font-normal mt-0.5">
                               {m.note}
                             </div>
                           )}
                         </td>
-                        <td className="p-3 text-right">{opening}</td>
-                        <td className="p-3 text-right text-emerald-400 font-semibold">
+                        <td className="text-right tabular-nums">{opening}</td>
+                        <td className="text-right text-[var(--ae-mint)] font-semibold tabular-nums">
                           +{received}
                         </td>
-                        <td className="p-3 text-right text-amber-400 font-semibold">
+                        <td className="text-right text-[var(--ae-coral-text)] font-semibold tabular-nums">
                           -{used}
                         </td>
-                        <td className="p-3 text-right font-bold text-white">
+                        <td className="text-right font-bold text-[var(--ae-text)] tabular-nums">
                           {bal}
                         </td>
-                        <td className="p-3 text-center">{m.unit || 'Units'}</td>
-                        <td className="p-3">{m.supplier || '—'}</td>
-                        <td className="p-3 text-center">
+                        <td className="text-center text-[var(--ae-text-muted)]">
+                          {m.unit || 'Units'}
+                        </td>
+                        <td className="text-[var(--ae-text-muted)]">
+                          {m.supplier || '—'}
+                        </td>
+                        <td className="text-center">
                           {isLow ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-950/80 text-rose-300 border border-rose-700/60 whitespace-nowrap">
+                            <span className="ae-tag ae-tag-rose">
                               Low (&lt; {minLimit})
                             </span>
                           ) : (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 whitespace-nowrap">
-                              In Stock
-                            </span>
+                            <span className="ae-tag ae-tag-mint">In Stock</span>
                           )}
                         </td>
-                        <td className="p-3 text-center">
+                        <td className="text-center">
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => onEdit(m)}
-                              className="ae-btn-edit p-1.5 rounded text-amber-400 hover:text-amber-300 transition"
+                              className="ae-icon-circle-btn ae-btn-edit !w-8 !h-8"
                               title="Edit Material"
                             >
                               <i className="fa-solid fa-pen-to-square text-xs ae-icon-polished" />
@@ -274,7 +283,7 @@ export const BalanceSheetScreen: React.FC<BalanceSheetScreenProps> = ({
                             <button
                               type="button"
                               onClick={() => deleteMaterialEntry(m.id)}
-                              className="ae-btn-delete p-1.5 rounded text-rose-400 hover:text-rose-300 transition"
+                              className="ae-icon-circle-btn ae-btn-delete !w-8 !h-8 hover:!text-[var(--ae-rose)]"
                               title="Delete Material"
                             >
                               <i className="fa-solid fa-trash-can text-xs ae-icon-polished" />
@@ -288,8 +297,11 @@ export const BalanceSheetScreen: React.FC<BalanceSheetScreenProps> = ({
               </table>
             </div>
 
-            {/* Mobile Responsive Card View */}
-            <div id="bs-mobile-cards" className="ae-bs-mobile-cards">
+            {/* Mobile Compact List View */}
+            <div
+              id="bs-mobile-cards"
+              className="md:hidden rounded-2xl border border-[var(--ae-border)] bg-[var(--ae-surface-solid)] divide-y divide-[var(--ae-border)] overflow-hidden"
+            >
               {paginatedItems.map((m) => {
                 const opening = Number(m.openingStock) || 0;
                 const received = Number(m.receivedQty) || 0;
@@ -302,34 +314,33 @@ export const BalanceSheetScreen: React.FC<BalanceSheetScreenProps> = ({
                 const isLow = minLimit > 0 && bal < minLimit;
 
                 return (
-                  <div
-                    key={m.id}
-                    className="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-4 space-y-3"
-                  >
-                    <div className="mat-entry-head">
-                      <div className="mat-entry-title-wrap">
-                        <h4 className="bs-card-title">{m.materialName}</h4>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-slate-400">
-                          <span>{m.date}</span>
-                          <span className="ae-cat-tag">
+                  <div key={m.id} className="p-3.5 space-y-2">
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="min-w-0">
+                        <h4 className="font-bold text-[var(--ae-text)] text-sm truncate">
+                          {m.materialName}
+                        </h4>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px]">
+                          <span className="ae-tag ae-tag-neutral tabular-nums">
+                            {m.date}
+                          </span>
+                          <span className="ae-tag ae-tag-lavender-soft">
                             {m.category || 'General'}
                           </span>
                           {isLow ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-950/80 text-rose-300 border border-rose-700/60">
+                            <span className="ae-tag ae-tag-rose">
                               Low (&lt; {minLimit})
                             </span>
                           ) : (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-950/70 text-emerald-300 border border-emerald-700/50">
-                              In Stock
-                            </span>
+                            <span className="ae-tag ae-tag-mint">In Stock</span>
                           )}
                         </div>
                       </div>
-                      <div className="mat-entry-actions">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           onClick={() => onEdit(m)}
-                          className="ae-btn-edit text-amber-400 hover:text-amber-300 transition"
+                          className="ae-icon-circle-btn ae-btn-edit !w-8 !h-8"
                           title="Edit Material"
                         >
                           <i className="fa-solid fa-pen-to-square text-xs ae-icon-polished" />
@@ -337,7 +348,7 @@ export const BalanceSheetScreen: React.FC<BalanceSheetScreenProps> = ({
                         <button
                           type="button"
                           onClick={() => deleteMaterialEntry(m.id)}
-                          className="ae-btn-delete text-rose-400 hover:text-rose-300 transition"
+                          className="ae-icon-circle-btn ae-btn-delete !w-8 !h-8 hover:!text-[var(--ae-rose)]"
                           title="Delete Material"
                         >
                           <i className="fa-solid fa-trash-can text-xs ae-icon-polished" />
@@ -345,49 +356,51 @@ export const BalanceSheetScreen: React.FC<BalanceSheetScreenProps> = ({
                       </div>
                     </div>
 
-                    <div className="mat-stat-strip">
+                    <div className="grid grid-cols-4 gap-2 bg-[var(--ae-surface-soft)] border border-[var(--ae-border)] rounded-xl p-2.5 text-center">
                       <div>
-                        <span className="text-[10px] text-slate-500 uppercase tracking-wider block">
+                        <span className="text-[10px] text-[var(--ae-text-muted)] block">
                           Opening
                         </span>
-                        <span className="text-xs font-bold text-slate-200">
+                        <span className="text-xs font-bold text-[var(--ae-text)] tabular-nums">
                           {opening}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-500 uppercase tracking-wider block">
+                        <span className="text-[10px] text-[var(--ae-text-muted)] block">
                           In (+Rec)
                         </span>
-                        <span className="text-xs font-bold text-emerald-400">
+                        <span className="text-xs font-bold text-[var(--ae-mint)] tabular-nums">
                           +{received}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-500 uppercase tracking-wider block">
+                        <span className="text-[10px] text-[var(--ae-text-muted)] block">
                           Out (-Used)
                         </span>
-                        <span className="text-xs font-bold text-amber-400">
+                        <span className="text-xs font-bold text-[var(--ae-coral-text)] tabular-nums">
                           -{used}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-500 uppercase tracking-wider block">
+                        <span className="text-[10px] text-[var(--ae-text-muted)] block">
                           Balance
                         </span>
-                        <span className="text-xs font-bold text-white">
+                        <span className="text-xs font-bold text-[var(--ae-text)] tabular-nums">
                           {bal} {m.unit || 'Units'}
                         </span>
                       </div>
                     </div>
 
-                    <div className="mat-entry-footer">
+                    <div className="text-xs text-[var(--ae-text-muted)] space-y-1 pt-2 border-t border-[var(--ae-border)]">
                       <div>
                         Supplier:{' '}
-                        <strong className="text-slate-200">
+                        <strong className="text-[var(--ae-text)] font-semibold">
                           {m.supplier || 'N/A'}
                         </strong>
                       </div>
-                      {m.note && <p className="mat-entry-note">{m.note}</p>}
+                      {m.note && (
+                        <p className="text-[11px] italic">{m.note}</p>
+                      )}
                     </div>
                   </div>
                 );
