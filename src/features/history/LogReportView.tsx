@@ -469,6 +469,8 @@ export const LogReportView: React.FC<LogReportViewProps> = ({
                     key={imgIdx}
                     src={src}
                     alt={`Site progress photo ${imgIdx + 1}`}
+                    decoding="async"
+                    loading="lazy"
                     className="w-20 h-20 object-cover rounded-xl border border-[var(--ae-border-strong)] cursor-zoom-in hover:opacity-85 transition"
                     onClick={() => openLightbox(logImages, imgIdx)}
                     title="Click to preview photo"
