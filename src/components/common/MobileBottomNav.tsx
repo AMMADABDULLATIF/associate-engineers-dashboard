@@ -39,6 +39,12 @@ const MOBILE_TABS: Array<{
     fullLabel: 'Site Store & Materials',
     icon: 'fa-boxes-stacked',
   },
+  {
+    tab: 'expenses',
+    label: 'Cash',
+    fullLabel: 'Site Cash & Kharch',
+    icon: 'fa-wallet',
+  },
 ];
 
 export const MobileBottomNav: React.FC = React.memo(() => {

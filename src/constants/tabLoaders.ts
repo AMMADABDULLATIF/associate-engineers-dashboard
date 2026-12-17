@@ -10,6 +10,7 @@ export const TAB_LOADERS: Record<TabKey, TabModuleLoader> = {
   milestones: () => import('../features/milestones/MilestonesTab'),
   analytics: () => import('../features/analytics/AnalyticsTab'),
   materials: () => import('../features/materials/MaterialsTab'),
+  expenses: () => import('../features/expenses/ExpensesTab'),
 };
 
 const prefetchedTabs = new Set<TabKey>();

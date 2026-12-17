@@ -16,6 +16,7 @@ const MachineryTab = lazy(TAB_LOADERS.machinery);
 const MilestonesTab = lazy(TAB_LOADERS.milestones);
 const AnalyticsTab = lazy(TAB_LOADERS.analytics);
 const MaterialsTab = lazy(TAB_LOADERS.materials);
+const ExpensesTab = lazy(TAB_LOADERS.expenses);
 
 const TabLoadingFallback: React.FC = () => (
   <div
@@ -42,6 +43,7 @@ const DashboardShell: React.FC = () => {
     const loaders = [
       TAB_LOADERS.history,
       TAB_LOADERS.materials,
+      TAB_LOADERS.expenses,
       TAB_LOADERS.machinery,
       TAB_LOADERS.milestones,
       TAB_LOADERS.analytics,
@@ -68,6 +70,8 @@ const DashboardShell: React.FC = () => {
         return <AnalyticsTab />;
       case 'materials':
         return <MaterialsTab />;
+      case 'expenses':
+        return <ExpensesTab />;
       default:
         return <DailyLogTab />;
     }

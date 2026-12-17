@@ -13,6 +13,7 @@ const NAV_ITEMS: Array<{
   { tab: 'milestones', label: 'Project Milestones', icon: 'fa-list-check' },
   { tab: 'analytics', label: 'Insights & Analytics', icon: 'fa-chart-pie' },
   { tab: 'materials', label: 'Site Store & Materials', icon: 'fa-boxes-stacked' },
+  { tab: 'expenses', label: 'Site Cash & Kharch', icon: 'fa-wallet' },
 ];
 
 export const Sidebar: React.FC = React.memo(() => {

@@ -6,6 +6,7 @@ import type {
   AuthRole,
   CompanySecurityMeta,
   DailyLogRecord,
+  ExpenseRecord,
   MachineryRecord,
   MaterialEntry,
   MilestoneRecord,
@@ -2307,6 +2308,8 @@ export function subscribeToSiteCollections(
     onMachinery: (items: MachineryRecord[]) => void;
     onMilestones: (items: MilestoneRecord[]) => void;
     onMaterials: (items: MaterialEntry[]) => void;
+    onExpenses?: (items: ExpenseRecord[]) => void;
+    onExpensesError?: (err: any) => void;
   }
 ): SiteListeners {
   if (!isFirebaseReady()) {
@@ -2406,6 +2409,43 @@ export function subscribeToSiteCollections(
     unsubs.push(unsubMat);
   } catch (err) {
     console.error('Materials listener init error:', err);
+  }
+
+  if (callbacks.onExpenses) {
+    try {
+      const unsubExp = dbInstance
+        .collection('sites')
+        .doc(siteId)
+        .collection('expenses')
+        .onSnapshot(
+          (snapshot: any) => {
+            const list: ExpenseRecord[] = [];
+            snapshot.forEach((doc: any) => {
+              list.push({ id: doc.id, ...doc.data() });
+            });
+            list.sort((a, b) => {
+              const dateDiff = String(b.date || '').localeCompare(
+                String(a.date || '')
+              );
+              if (dateDiff !== 0) return dateDiff;
+              return String(b.updatedAt || '').localeCompare(
+                String(a.updatedAt || '')
+              );
+            });
+            callbacks.onExpenses?.(list);
+          },
+          (err: any) => {
+            if (callbacks.onExpensesError) {
+              callbacks.onExpensesError(err);
+            } else if (err?.code !== 'permission-denied') {
+              console.warn('Expenses listener warning:', err);
+            }
+          }
+        );
+      unsubs.push(unsubExp);
+    } catch (err) {
+      callbacks.onExpensesError?.(err);
+    }
   }
 
   return {
@@ -2612,5 +2652,32 @@ export async function deleteMaterialDoc(
     .doc(siteId)
     .collection('materials')
     .doc(materialId)
+    .delete();
+}
+
+export async function saveExpenseDoc(
+  siteId: string,
+  docId: string,
+  payload: ExpenseRecord
+): Promise<void> {
+  if (!isFirebaseReady()) return;
+  await dbInstance
+    .collection('sites')
+    .doc(siteId)
+    .collection('expenses')
+    .doc(docId)
+    .set(stripUndefinedDeep({ ...payload }), { merge: true });
+}
+
+export async function deleteExpenseDoc(
+  siteId: string,
+  expenseId: string
+): Promise<void> {
+  if (!isFirebaseReady()) return;
+  await dbInstance
+    .collection('sites')
+    .doc(siteId)
+    .collection('expenses')
+    .doc(expenseId)
     .delete();
 }

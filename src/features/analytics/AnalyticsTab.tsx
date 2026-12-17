@@ -5,7 +5,7 @@ import { useApp } from '../../context/AppContext';
 import { usePagination } from '../../hooks/usePagination';
 
 export const AnalyticsTab: React.FC = () => {
-  const { logs, machinery, materials, showToast } = useApp();
+  const { logs, machinery, materials, expenses, showToast } = useApp();
 
   const summary = useMemo(() => {
     let totalLabor = 0;
@@ -13,6 +13,8 @@ export const AnalyticsTab: React.FC = () => {
     const tradeTotals: Record<string, number> = {};
     const materialTotals: Record<string, { totalQty: number; unit: string }> =
       {};
+    const expenseTotals: Record<string, number> = {};
+    let totalExpenseAmount = 0;
 
     DEFAULT_TRADES.forEach((t) => {
       tradeTotals[t.label] = 0;
@@ -47,6 +49,13 @@ export const AnalyticsTab: React.FC = () => {
       materialTotals[itemName].totalQty += recQty;
     });
 
+    expenses.forEach((ex) => {
+      const amt = Number(ex.amount) || 0;
+      totalExpenseAmount += amt;
+      const cat = (ex.category || 'Miscellaneous').trim();
+      expenseTotals[cat] = (expenseTotals[cat] || 0) + amt;
+    });
+
     const totalMachHours = machinery.reduce(
       (sum, m) => sum + (Number(m.hours) || 0),
       0
@@ -58,16 +67,21 @@ export const AnalyticsTab: React.FC = () => {
     const sortedTrades = Object.entries(tradeTotals).sort(
       (a, b) => b[1] - a[1]
     );
+    const sortedExpenses = Object.entries(expenseTotals).sort(
+      (a, b) => b[1] - a[1]
+    );
 
     return {
       totalLogs: logs.length,
       totalLabor,
       totalDelays,
       totalMachHours: Math.round(totalMachHours * 100) / 100,
+      totalExpenseAmount: Math.round(totalExpenseAmount * 100) / 100,
       sortedMaterials,
       sortedTrades,
+      sortedExpenses,
     };
-  }, [logs, machinery, materials]);
+  }, [logs, machinery, materials, expenses]);
 
   const materialsPagination = usePagination(
     summary.sortedMaterials,
@@ -268,6 +282,48 @@ export const AnalyticsTab: React.FC = () => {
             itemLabel="trades"
             onPageChange={tradesPagination.setCurrentPage}
           />
+        </div>
+      </div>
+
+      {/* Site Cash & Kharch Breakdown */}
+      <div className="ae-flow-card p-5 sm:p-6 space-y-4 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--ae-border)]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <h4 className="font-bold text-[var(--ae-text)] text-base truncate">
+              Site Cash &amp; Kharch by Category
+            </h4>
+            <span className="ae-count-badge">
+              {summary.sortedExpenses.length}
+            </span>
+          </div>
+          <span className="ae-tag ae-tag-mint tabular-nums font-bold">
+            Total: Rs. {summary.totalExpenseAmount.toLocaleString()}
+          </span>
+        </div>
+
+        <div
+          id="analytics-expenses-list"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"
+        >
+          {summary.sortedExpenses.length === 0 ? (
+            <div className="ae-sub-card p-6 text-center text-xs text-[var(--ae-text-muted)] sm:col-span-2 lg:col-span-3">
+              No site cash expenses recorded yet.
+            </div>
+          ) : (
+            summary.sortedExpenses.map(([cat, totalAmt]) => (
+              <div
+                key={cat}
+                className="ae-sub-card px-4 py-3 flex justify-between items-center gap-3 text-xs min-w-0"
+              >
+                <span className="font-semibold text-[var(--ae-text)] truncate">
+                  {cat}
+                </span>
+                <span className="ae-tag ae-tag-coral-soft shrink-0 tabular-nums font-bold">
+                  Rs. {Math.round(totalAmt).toLocaleString()}
+                </span>
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>

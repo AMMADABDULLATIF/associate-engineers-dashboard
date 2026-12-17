@@ -4,6 +4,7 @@ import type {
   CumulativeMaterialStat,
   DailyDraftPayload,
   DailyLogRecord,
+  ExpenseRecord,
   MachineryRecord,
   MaterialEntry,
   MilestoneRecord,
@@ -164,7 +165,8 @@ export type OfflineSyncCollection =
   | 'logs'
   | 'machinery'
   | 'milestones'
-  | 'materials';
+  | 'materials'
+  | 'expenses';
 
 export interface PendingSyncItem {
   key: string;
@@ -887,6 +889,12 @@ export function applyPendingToCollection<T extends { id: string }>(
         String(b.materialName || '')
       );
     });
+  } else if (collection === 'expenses') {
+    next.sort((a: any, b: any) => {
+      const dateDiff = String(b.date || '').localeCompare(String(a.date || ''));
+      if (dateDiff !== 0) return dateDiff;
+      return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+    });
   }
 
   return next;
@@ -1014,6 +1022,37 @@ export async function getSiteMaterialsOffline(
     return idbList;
   }
   return getSiteMaterials(siteId);
+}
+
+export function getSiteExpenses(siteId: string): ExpenseRecord[] {
+  const list = readJson<ExpenseRecord[]>(
+    STORAGE_KEYS.EXPENSES_PREFIX + siteId,
+    []
+  );
+  return Array.isArray(list) ? list : [];
+}
+
+export function saveSiteExpenses(
+  siteId: string,
+  expenses: ExpenseRecord[]
+): void {
+  const key = STORAGE_KEYS.EXPENSES_PREFIX + siteId;
+  writeJson(key, expenses);
+  void writeIdbStoreValue(OFFLINE_SITE_DATA_STORE, key, expenses);
+}
+
+export async function getSiteExpensesOffline(
+  siteId: string
+): Promise<ExpenseRecord[]> {
+  const key = STORAGE_KEYS.EXPENSES_PREFIX + siteId;
+  const idbList = await readIdbStoreValue<ExpenseRecord[]>(
+    OFFLINE_SITE_DATA_STORE,
+    key
+  );
+  if (Array.isArray(idbList) && idbList.length > 0) {
+    return idbList;
+  }
+  return getSiteExpenses(siteId);
 }
 
 export function getDailyDraft(siteId: string): DailyDraftPayload | null {

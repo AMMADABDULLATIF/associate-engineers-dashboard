@@ -8,7 +8,8 @@ export type TabKey =
   | 'machinery'
   | 'milestones'
   | 'analytics'
-  | 'materials';
+  | 'materials'
+  | 'expenses';
 
 export type AuthRole = 'supervisor' | 'master' | 'owner' | 'local';
 
@@ -148,4 +149,19 @@ export interface CumulativeMaterialStat {
   latestDate: string;
   recordsCount: number;
   isLowStock: boolean;
+}
+
+export interface ExpenseRecord {
+  id: string;
+  date: string;
+  title: string;
+  category: string;
+  amount: number;
+  paymentMode: string;
+  paidBy: string;
+  remarks: string;
+  siteId?: string;
+  siteName?: string;
+  supervisor?: string;
+  updatedAt?: string;
 }

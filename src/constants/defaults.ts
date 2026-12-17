@@ -26,6 +26,7 @@ export const STORAGE_KEYS = {
   MACHINERY_PREFIX: 'AE_MACHINERY_',
   MILESTONES_PREFIX: 'AE_MILESTONES_',
   MATERIALS_PREFIX: 'AE_MATERIALS_',
+  EXPENSES_PREFIX: 'AE_EXPENSES_',
 } as const;
 
 export const DEFAULT_TRADES: LaborTradeDefinition[] = [
@@ -154,6 +155,49 @@ export const SUPPLIER_SUGGESTIONS: string[] = [
   'Local Hardware & Sanitary Store',
 ];
 
+export const EXPENSE_CATEGORIES: string[] = [
+  'Chai / Food',
+  'Kiraya / Transport',
+  'Petrol / Diesel',
+  'Hardware / Chhota Saman',
+  'Labour / Advance',
+  'Utilities / Water / Ice',
+  'Miscellaneous',
+];
+
+export const EXPENSE_PAYMENT_MODES: string[] = [
+  'Cash',
+  'JazzCash / EasyPaisa',
+  'Bank Transfer',
+];
+
+export interface QuickExpensePreset {
+  label: string;
+  title: string;
+  category: string;
+}
+
+export const QUICK_EXPENSE_PRESETS: QuickExpensePreset[] = [
+  { label: 'Chai / Snacks', title: 'Site Chai & Snacks', category: 'Chai / Food' },
+  { label: 'Auto / Loader Kiraya', title: 'Loader / Auto Kiraya', category: 'Kiraya / Transport' },
+  { label: 'Petrol / Diesel', title: 'Petrol / Generator Diesel', category: 'Petrol / Diesel' },
+  { label: 'Hardware / Nails / Tape', title: 'Chhota Hardware Saman', category: 'Hardware / Chhota Saman' },
+  { label: 'Labour Advance', title: 'Mazdoor Cash Advance', category: 'Labour / Advance' },
+  { label: 'Drinking Water / Ice', title: 'Drinking Water & Ice', category: 'Utilities / Water / Ice' },
+];
+
+export const EXPENSE_TITLE_SUGGESTIONS: string[] = [
+  'Site Chai & Snacks',
+  'Site Staff Lunch / Roti',
+  'Loader / Auto Kiraya',
+  'Petrol / Generator Diesel',
+  'Binding Wire / Nails / Screws',
+  'PVC Tape / Blades / Brushes',
+  'Mazdoor Cash Advance',
+  'Drinking Water & Ice',
+  'Site Cleaning / Sweeping',
+];
+
 export const PAGE_META: Record<
   TabKey,
   { crumb: string; title: string; subtitle: string }
@@ -188,6 +232,11 @@ export const PAGE_META: Record<
     title: 'Site Store & Materials',
     subtitle: 'Manage site inventory, inward received, site usage, and stock balance.',
   },
+  expenses: {
+    crumb: 'SITE CASH & KHARCH',
+    title: 'Site Cash & Kharch',
+    subtitle: 'Record daily petty cash expenses, transport, fuel, and small site purchases.',
+  },
 };
 
 export const PAGE_SIZES = {
@@ -196,5 +245,6 @@ export const PAGE_SIZES = {
   BALANCE_SHEET: 15,
   MACHINERY: 8,
   MILESTONES: 8,
+  EXPENSES: 8,
   ANALYTICS: 10,
 } as const;

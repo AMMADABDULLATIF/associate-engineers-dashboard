@@ -180,6 +180,17 @@ service cloud.firestore {
           && request.resource.data.materialName is string;
         allow delete: if hasSiteAccess(siteId);
       }
+
+      // Daily Site Cash & Expenses (Rozana Kharch)
+      match /expenses/{expenseId} {
+        allow read: if hasSiteAccess(siteId);
+        allow create, update: if hasSiteAccess(siteId)
+          && request.resource.data.date is string
+          && request.resource.data.title is string
+          && request.resource.data.amount is number
+          && request.resource.data.amount >= 0;
+        allow delete: if hasSiteAccess(siteId);
+      }
     }
   }
 }

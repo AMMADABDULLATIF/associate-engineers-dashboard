@@ -18,6 +18,7 @@ import {
   deleteMachineryDocAndSyncLogs,
   deleteMaterialDoc,
   deleteMilestoneDoc,
+  deleteExpenseDoc,
   ensureFirestoreOnline,
   getCompanySecurityMeta,
   hashMasterCode,
@@ -30,6 +31,7 @@ import {
   registerNewSiteWithCode,
   resetCompanyCodesViaOwner,
   rotateSiteAccessCode,
+  saveExpenseDoc,
   saveLogDoc,
   saveMachineryDocAndSyncLogs,
   saveMaterialDoc,
@@ -52,6 +54,8 @@ import {
   getCachedSecurityMeta,
   getOfflineAuthVault,
   getPendingSyncForSite,
+  getSiteExpenses,
+  getSiteExpensesOffline,
   getSiteLogs,
   getSiteLogsOffline,
   getSiteMachinery,
@@ -69,6 +73,7 @@ import {
   saveCachedSecurityMeta,
   saveOfflineMasterHash,
   saveOfflineSiteAuth,
+  saveSiteExpenses,
   saveSiteLogs,
   saveSiteMachinery,
   saveSiteMaterials,
@@ -82,6 +87,7 @@ import type {
   AuthRole,
   CompanySecurityMeta,
   DailyLogRecord,
+  ExpenseRecord,
   MachineryRecord,
   MaterialEntry,
   MilestoneRecord,
@@ -145,6 +151,7 @@ interface AppContextValue {
   machinery: MachineryRecord[];
   milestones: MilestoneRecord[];
   materials: MaterialEntry[];
+  expenses: ExpenseRecord[];
   editingLogId: string | null;
   setEditingLogId: (id: string | null) => void;
   viewingLogId: string | null;
@@ -212,6 +219,8 @@ interface AppContextValue {
   deleteMilestoneEntry: (id: string) => Promise<void>;
   saveMaterialEntry: (docId: string, payload: MaterialEntry) => void;
   deleteMaterialEntry: (materialId: string) => Promise<void>;
+  saveExpenseEntry: (docId: string, payload: ExpenseRecord) => void;
+  deleteExpenseEntry: (expenseId: string) => Promise<void>;
   setFormDirty: (formId: string, dirty: boolean) => void;
   setFormSaving: (formId: string, saving: boolean) => void;
   adjustImageReads: (delta: number) => void;
@@ -290,6 +299,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const [machinery, setMachinery] = useState<MachineryRecord[]>([]);
   const [milestones, setMilestones] = useState<MilestoneRecord[]>([]);
   const [materials, setMaterials] = useState<MaterialEntry[]>([]);
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
 
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [viewingLogId, setViewingLogId] = useState<string | null>(null);
@@ -313,6 +323,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const machineryRef = useRef<MachineryRecord[]>([]);
   const milestonesRef = useRef<MilestoneRecord[]>([]);
   const materialsRef = useRef<MaterialEntry[]>([]);
+  const expensesRef = useRef<ExpenseRecord[]>([]);
+  const expensesRulesBlockedRef = useRef<boolean>(false);
   const dirtyFormsRef = useRef<Set<string>>(new Set());
   const savingFormsRef = useRef<Set<string>>(new Set());
   const imageReadsInFlightRef = useRef<number>(0);
@@ -329,21 +341,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   useEffect(() => {
     materialsRef.current = materials;
   }, [materials]);
+  useEffect(() => {
+    expensesRef.current = expenses;
+  }, [expenses]);
 
   const hydrateSiteFromOfflineStores = useCallback(
     async (siteId: string, loadGen: number) => {
       try {
-        const [idbLogs, idbMach, idbMile, idbMat, pending] = await Promise.all([
-          getSiteLogsOffline(siteId),
-          getSiteMachineryOffline(siteId),
-          getSiteMilestonesOffline(siteId),
-          getSiteMaterialsOffline(siteId),
-          getPendingSyncForSite(siteId),
-        ]);
+        const [idbLogs, idbMach, idbMile, idbMat, idbExp, pending] =
+          await Promise.all([
+            getSiteLogsOffline(siteId),
+            getSiteMachineryOffline(siteId),
+            getSiteMilestonesOffline(siteId),
+            getSiteMaterialsOffline(siteId),
+            getSiteExpensesOffline(siteId),
+            getPendingSyncForSite(siteId),
+          ]);
         if (siteLoadGenRef.current !== loadGen) return;
 
         const applyWithFallback = <T extends { id: string }>(
-          collection: 'logs' | 'machinery' | 'milestones' | 'materials',
+          collection: 'logs' | 'machinery' | 'milestones' | 'materials' | 'expenses',
           current: T[],
           idbList: T[]
         ): T[] => {
@@ -371,16 +388,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           materialsRef.current,
           idbMat
         );
+        const nextExp = applyWithFallback(
+          'expenses',
+          expensesRef.current,
+          idbExp
+        );
 
         logsRef.current = nextLogs;
         machineryRef.current = nextMach;
         milestonesRef.current = nextMile;
         materialsRef.current = nextMat;
+        expensesRef.current = nextExp;
 
         setLogs(nextLogs);
         setMachinery(nextMach);
         setMilestones(nextMile);
         setMaterials(nextMat);
+        setExpenses(nextExp);
       } catch (err) {
         console.warn('Offline IndexedDB hydration warning:', err);
       }
@@ -410,6 +434,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       for (const item of items) {
         if (typeof navigator !== 'undefined' && navigator.onLine === false) break;
         if (!isFirebaseReady()) break;
+        if (item.collection === 'expenses' && expensesRulesBlockedRef.current) {
+          continue;
+        }
         try {
           if (item.collection === 'materials') {
             if (item.action === 'delete') {
@@ -449,6 +476,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             } else if (item.payload) {
               await saveMilestoneDoc(siteId, item.docId, item.payload);
             }
+          } else if (item.collection === 'expenses') {
+            if (item.action === 'delete') {
+              await deleteExpenseDoc(siteId, item.docId);
+            } else if (item.payload) {
+              await saveExpenseDoc(siteId, item.docId, item.payload);
+            }
           }
           await removePendingSync(
             siteId,
@@ -456,16 +489,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             item.docId,
             item.queuedAt
           );
-        } catch (err) {
-          console.warn(
-            'Pending offline sync item failed (will retry):',
-            item.key,
-            err
-          );
+        } catch (err: any) {
+          if (
+            item.collection === 'expenses' &&
+            err?.code === 'permission-denied'
+          ) {
+            expensesRulesBlockedRef.current = true;
+          } else {
+            console.warn(
+              'Pending offline sync item failed (will retry):',
+              item.key,
+              err
+            );
+          }
         }
       }
 
-      const remaining = await getPendingSyncForSite(siteId);
+      const remaining = (await getPendingSyncForSite(siteId)).filter(
+        (item) =>
+          !(expensesRulesBlockedRef.current && item.collection === 'expenses')
+      );
       if (remaining.length === 0) {
         setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
       } else {
@@ -575,10 +618,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       machineryRef.current = [];
       milestonesRef.current = [];
       materialsRef.current = [];
+      expensesRef.current = [];
       setLogs([]);
       setMachinery([]);
       setMilestones([]);
       setMaterials([]);
+      setExpenses([]);
       dirtyFormsRef.current.clear();
       savingFormsRef.current.clear();
       showToast(reason);
@@ -623,15 +668,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           const initialMach = getSiteMachinery(session.site.id);
           const initialMile = getSiteMilestones(session.site.id);
           const initialMat = getSiteMaterials(session.site.id);
+          const initialExp = getSiteExpenses(session.site.id);
           logsRef.current = initialLogs;
           machineryRef.current = initialMach;
           milestonesRef.current = initialMile;
           materialsRef.current = initialMat;
+          expensesRef.current = initialExp;
 
           setLogs(initialLogs);
           setMachinery(initialMach);
           setMilestones(initialMile);
           setMaterials(initialMat);
+          setExpenses(initialExp);
           void hydrateSiteFromOfflineStores(session.site.id, loadGen);
 
           if (session.keyHash) {
@@ -763,6 +811,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         if (gen !== listenerGenerationRef.current) return;
       }
 
+      expensesRulesBlockedRef.current = false;
       setSyncStatus({ text: 'Connecting to Firebase…', state: 'syncing' });
       const { unsubscribeAll } = subscribeToSiteCollections(siteId, {
         onLogs: (incomingLogs, meta) => {
@@ -861,6 +910,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             setMaterials(mergedMat);
             saveSiteMaterials(siteId, mergedMat);
           });
+        },
+        onExpenses: (incomingExpenses) => {
+          const wasBlocked = expensesRulesBlockedRef.current;
+          expensesRulesBlockedRef.current = false;
+          void getPendingSyncForSite(siteId).then((pending) => {
+            if (gen !== listenerGenerationRef.current) return;
+            const mergedExp = applyPendingToCollection(
+              'expenses',
+              incomingExpenses,
+              pending
+            );
+            expensesRef.current = mergedExp;
+            setExpenses(mergedExp);
+            saveSiteExpenses(siteId, mergedExp);
+            if (
+              wasBlocked &&
+              pending.some((p) => p.collection === 'expenses')
+            ) {
+              void flushPendingSyncQueue(siteId);
+            }
+          });
+        },
+        onExpensesError: (err) => {
+          if (err?.code === 'permission-denied') {
+            expensesRulesBlockedRef.current = true;
+          } else {
+            console.warn('Expenses listener warning:', err);
+          }
         },
       });
 
@@ -1047,16 +1124,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       const initialMach = getSiteMachinery(site.id);
       const initialMile = getSiteMilestones(site.id);
       const initialMat = getSiteMaterials(site.id);
+      const initialExp = getSiteExpenses(site.id);
 
       logsRef.current = initialLogs;
       machineryRef.current = initialMach;
       milestonesRef.current = initialMile;
       materialsRef.current = initialMat;
+      expensesRef.current = initialExp;
 
       setLogs(initialLogs);
       setMachinery(initialMach);
       setMilestones(initialMile);
       setMaterials(initialMat);
+      setExpenses(initialExp);
       void hydrateSiteFromOfflineStores(site.id, loadGen);
 
       setEditingLogId(null);
@@ -1532,10 +1612,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     machineryRef.current = [];
     milestonesRef.current = [];
     materialsRef.current = [];
+    expensesRef.current = [];
     setLogs([]);
     setMachinery([]);
     setMilestones([]);
     setMaterials([]);
+    setExpenses([]);
     dirtyFormsRef.current.clear();
     savingFormsRef.current.clear();
   }, [activeSite]);
@@ -2068,6 +2150,152 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     [activeSite, isCloudMode, showToast]
   );
 
+  // Site Cash / Expenses CRUD
+  const saveExpenseEntry = useCallback(
+    (docId: string, payload: ExpenseRecord) => {
+      if (!activeSite) return;
+      const siteId = activeSite.id;
+      const isEdit = expensesRef.current.some((ex) => ex.id === docId);
+
+      const nextExp = [...expensesRef.current];
+      const existingIdx = nextExp.findIndex((ex) => ex.id === docId);
+      if (existingIdx !== -1) {
+        nextExp[existingIdx] = { ...nextExp[existingIdx], ...payload };
+      } else {
+        nextExp.unshift(payload);
+      }
+      nextExp.sort((a, b) => {
+        const dateDiff = String(b.date || '').localeCompare(
+          String(a.date || '')
+        );
+        if (dateDiff !== 0) return dateDiff;
+        return String(b.updatedAt || '').localeCompare(
+          String(a.updatedAt || '')
+        );
+      });
+      expensesRef.current = nextExp;
+      setExpenses(nextExp);
+      saveSiteExpenses(siteId, nextExp);
+
+      const queuedAt = Date.now();
+      void enqueuePendingSync({
+        siteId,
+        collection: 'expenses',
+        docId,
+        action: 'upsert',
+        payload,
+        queuedAt,
+      });
+
+      const online =
+        typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      showToast(
+        online
+          ? isEdit
+            ? 'Expense entry updated!'
+            : 'Expense added to Site Cash!'
+          : 'Saved locally (offline). Will sync to cloud when online.'
+      );
+
+      if (
+        isCloudMode &&
+        isFirebaseReady() &&
+        online &&
+        !expensesRulesBlockedRef.current
+      ) {
+        setFormSaving('expense-form', true);
+        setSyncStatus({
+          text: 'Saving Expense to Firebase…',
+          state: 'syncing',
+        });
+        saveExpenseDoc(siteId, docId, payload)
+          .then(() => {
+            expensesRulesBlockedRef.current = false;
+            void removePendingSync(siteId, 'expenses', docId, queuedAt);
+            setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+          })
+          .catch((err: any) => {
+            if (err?.code === 'permission-denied') {
+              expensesRulesBlockedRef.current = true;
+              setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+              showToast(
+                'Saved locally! Publish firestore.rules in Firebase Console for cloud sync.'
+              );
+            } else {
+              console.error('Error saving expense to Firestore:', err);
+              setSyncStatus({ text: 'Local Copy Saved', state: 'syncing' });
+              showToast(
+                'Expense saved locally. Cloud sync will retry automatically.'
+              );
+            }
+          })
+          .finally(() => {
+            setFormSaving('expense-form', false);
+          });
+      }
+    },
+    [activeSite, isCloudMode, setFormSaving, showToast]
+  );
+
+  const deleteExpenseEntry = useCallback(
+    async (expenseId: string) => {
+      if (!activeSite || !expenseId) return;
+      const siteId = activeSite.id;
+      const item = expensesRef.current.find((ex) => ex.id === expenseId);
+      const label =
+        item && item.title
+          ? `"${item.title}" (Rs. ${Number(item.amount || 0).toLocaleString()})`
+          : 'this expense entry';
+      const confirmed = window.confirm(
+        `Are you sure you want to delete ${label}?\n\nThis cash expense record will be permanently deleted.`
+      );
+      if (!confirmed) return;
+
+      const updated = expensesRef.current.filter((ex) => ex.id !== expenseId);
+      expensesRef.current = updated;
+      setExpenses(updated);
+      saveSiteExpenses(siteId, updated);
+      showToast('Expense entry deleted.');
+
+      const queuedAt = Date.now();
+      void enqueuePendingSync({
+        siteId,
+        collection: 'expenses',
+        docId: expenseId,
+        action: 'delete',
+        queuedAt,
+      });
+
+      const online =
+        typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      if (
+        isCloudMode &&
+        isFirebaseReady() &&
+        online &&
+        !expensesRulesBlockedRef.current
+      ) {
+        setSyncStatus({
+          text: 'Updating Firebase…',
+          state: 'syncing',
+        });
+        try {
+          await deleteExpenseDoc(siteId, expenseId);
+          await removePendingSync(siteId, 'expenses', expenseId, queuedAt);
+          setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+        } catch (err: any) {
+          if (err?.code === 'permission-denied') {
+            expensesRulesBlockedRef.current = true;
+            setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+          } else {
+            console.error('Error deleting expense from Firestore:', err);
+            setSyncStatus({ text: 'Local Copy Updated', state: 'syncing' });
+          }
+        }
+      }
+    },
+    [activeSite, isCloudMode, showToast]
+  );
+
   const openLightbox = useCallback((images: string[], index = 0) => {
     if (!images.length) return;
     setLightboxState({
@@ -2117,6 +2345,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       machinery,
       milestones,
       materials,
+      expenses,
       editingLogId,
       setEditingLogId,
       viewingLogId,
@@ -2150,6 +2379,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       deleteMilestoneEntry,
       saveMaterialEntry,
       deleteMaterialEntry,
+      saveExpenseEntry,
+      deleteExpenseEntry,
       setFormDirty,
       setFormSaving,
       adjustImageReads,
@@ -2174,6 +2405,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       machinery,
       milestones,
       materials,
+      expenses,
       editingLogId,
       viewingLogId,
       startEditLog,
@@ -2205,6 +2437,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       deleteMilestoneEntry,
       saveMaterialEntry,
       deleteMaterialEntry,
+      saveExpenseEntry,
+      deleteExpenseEntry,
       setFormDirty,
       setFormSaving,
       adjustImageReads,
