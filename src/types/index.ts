@@ -160,6 +160,9 @@ export interface ExpenseRecord {
   paymentMode: string;
   paidBy: string;
   remarks: string;
+  recordType?: 'expense' | 'photo';
+  image?: string;
+  images?: string[];
   siteId?: string;
   siteName?: string;
   supervisor?: string;

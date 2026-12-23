@@ -50,6 +50,7 @@ export const AnalyticsTab: React.FC = () => {
     });
 
     expenses.forEach((ex) => {
+      if (ex.recordType === 'photo') return;
       const amt = Number(ex.amount) || 0;
       totalExpenseAmount += amt;
       const cat = (ex.category || 'Miscellaneous').trim();

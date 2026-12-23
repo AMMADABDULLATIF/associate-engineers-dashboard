@@ -36,7 +36,10 @@ function fallbackCompress(
           return;
         }
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
+        const out = canvas.toDataURL('image/jpeg', quality);
+        canvas.width = 0;
+        canvas.height = 0;
+        resolve(out);
       };
       img.src = result;
     };
@@ -82,7 +85,10 @@ export function compressImageFile(
           }
           ctx.drawImage(bitmap, 0, 0, width, height);
           if (typeof bitmap.close === 'function') bitmap.close();
-          resolve(canvas.toDataURL('image/jpeg', quality));
+          const out = canvas.toDataURL('image/jpeg', quality);
+          canvas.width = 0;
+          canvas.height = 0;
+          resolve(out);
         })
         .catch(() => {
           fallbackCompress(file, maxWidth, maxHeight, quality).then(resolve);

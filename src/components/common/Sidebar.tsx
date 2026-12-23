@@ -31,13 +31,13 @@ export const Sidebar: React.FC = React.memo(() => {
   return (
     <aside
       id="saas-sidebar"
-      className="saas-sidebar custom-scrollbar no-print"
+      className="saas-sidebar no-print"
       aria-label="Desktop workspace navigation"
     >
       {/* Top workspace profile / site avatar */}
-      <div className="flex items-center gap-3 px-1.5 pb-3 border-b border-[var(--ae-border)] w-full shrink-0">
+      <div className="flex items-center gap-3 px-1.5 pb-2.5 border-b border-[var(--ae-border)] w-full shrink-0">
         <div
-          className="w-11 h-11 rounded-full flex items-center justify-center font-bold text-xs text-white shrink-0 shadow-md border-2 border-[var(--ae-surface-solid)]"
+          className="w-10 h-10 rounded-full flex items-center justify-center font-bold text-xs text-white shrink-0 shadow-md border-2 border-[var(--ae-surface-solid)]"
           style={{
             background: 'linear-gradient(135deg, #27272a 0%, #ef6441 100%)',
           }}
@@ -55,8 +55,8 @@ export const Sidebar: React.FC = React.memo(() => {
         </div>
       </div>
 
-      {/* Navigation Rail (permanently expanded) */}
-      <nav className="flex flex-col items-stretch gap-2 w-full py-1 flex-1">
+      {/* Navigation Rail (static, permanently expanded) */}
+      <nav className="flex flex-col items-stretch gap-1.5 w-full py-0.5">
         {NAV_ITEMS.map((item) => {
           const isActive = activeTab === item.tab;
           return (
@@ -66,7 +66,7 @@ export const Sidebar: React.FC = React.memo(() => {
               title={item.label}
               aria-label={item.label}
               aria-current={isActive ? 'page' : undefined}
-              className={`side-link transition-all duration-150 cursor-pointer flex items-center w-full px-3.5 py-2.5 rounded-full gap-3 text-left ${
+              className={`side-link transition-all duration-150 cursor-pointer flex items-center w-full px-3.5 py-2 rounded-full gap-3 text-left ${
                 isActive
                   ? 'active bg-[var(--ae-coral)] text-white shadow-[var(--ae-shadow-coral)]'
                   : 'bg-[var(--ae-surface-solid)] text-[var(--ae-text-muted)] hover:text-[var(--ae-coral)] shadow-[var(--ae-shadow-sm)] border border-[var(--ae-border)]'
@@ -77,7 +77,7 @@ export const Sidebar: React.FC = React.memo(() => {
               onClick={() => switchTab(item.tab)}
             >
               <i
-                className={`fa-solid ${item.icon} text-[14.5px] ae-icon-polished ${
+                className={`fa-solid ${item.icon} text-[14px] ae-icon-polished ${
                   isActive ? 'text-white' : ''
                 }`}
               />
@@ -90,7 +90,7 @@ export const Sidebar: React.FC = React.memo(() => {
       </nav>
 
       {/* Bottom Live Cloud Status */}
-      <div className="pt-2 flex items-center justify-start w-full shrink-0">
+      <div className="pt-1 flex items-center justify-start w-full shrink-0">
         <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--ae-surface-solid)] border border-[var(--ae-border)] text-[11px] font-semibold text-[var(--ae-text-muted)]">
           <span className="w-2 h-2 rounded-full bg-[#22c55e]" />
           <span>Live Sync</span>

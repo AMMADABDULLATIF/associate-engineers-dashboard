@@ -69,6 +69,7 @@ import {
   getStoredTheme,
   makeSiteId,
   normalizeLoginText,
+  readAllSiteCollectionsOffline,
   removePendingSync,
   saveCachedSecurityMeta,
   saveOfflineMasterHash,
@@ -348,15 +349,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const hydrateSiteFromOfflineStores = useCallback(
     async (siteId: string, loadGen: number) => {
       try {
-        const [idbLogs, idbMach, idbMile, idbMat, idbExp, pending] =
-          await Promise.all([
-            getSiteLogsOffline(siteId),
-            getSiteMachineryOffline(siteId),
-            getSiteMilestonesOffline(siteId),
-            getSiteMaterialsOffline(siteId),
-            getSiteExpensesOffline(siteId),
-            getPendingSyncForSite(siteId),
-          ]);
+        const {
+          logs: idbLogs,
+          machinery: idbMach,
+          milestones: idbMile,
+          materials: idbMat,
+          expenses: idbExp,
+          pending,
+        } = await readAllSiteCollectionsOffline(siteId);
         if (siteLoadGenRef.current !== loadGen) return;
 
         const applyWithFallback = <T extends { id: string }>(
@@ -405,6 +405,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         setMilestones(nextMile);
         setMaterials(nextMat);
         setExpenses(nextExp);
+
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setSyncStatus(
+            pending.length > 0
+              ? { text: 'Offline — changes queued', state: 'syncing' }
+              : { text: 'Offline Device Mode', state: 'local' }
+          );
+        }
       } catch (err) {
         console.warn('Offline IndexedDB hydration warning:', err);
       }
@@ -510,7 +518,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           !(expensesRulesBlockedRef.current && item.collection === 'expenses')
       );
       if (remaining.length === 0) {
-        setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+        setSyncStatus({ text: 'Cloud Synced', state: 'cloud' });
       } else {
         setSyncStatus({ text: 'Local Copy Saved', state: 'syncing' });
       }
@@ -590,7 +598,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         meta: prev.meta,
         error:
           errCode === 'auth/operation-not-allowed'
-            ? 'Enable Anonymous Authentication in Firebase Console (Authentication -> Sign-in method -> Anonymous).'
+            ? 'Anonymous Authentication is disabled in Cloud Authentication settings.'
             : null,
       }));
     }
@@ -631,13 +639,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     [showToast]
   );
 
-  // Initialize Firebase + restore stored session once (awaits deferred Firebase CDN scripts if still loading)
+  // Restore cached session immediately (offline-first) & initialize Cloud SDK in background
   useEffect(() => {
     let cancelled = false;
 
     const boot = async () => {
+      const onlineAtBoot =
+        typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      const session = getStoredSession();
+      let restoredEarly = false;
+
+      // Immediately restore authenticated site & offline data at t=0 so offline reloads never stall or flash zeros
+      if (session && (!onlineAtBoot || Boolean(session.keyHash))) {
+        restoredEarly = true;
+        const loadGen = ++siteLoadGenRef.current;
+        hasLiveServerDataRef.current[session.site.id] = false;
+        setActiveSite(session.site);
+        setCurrentUser(session.user);
+        setAuthRole(session.role || 'local');
+        setSessionKeyHash(session.keyHash || '');
+
+        const initialLogs = getSiteLogs(session.site.id);
+        const initialMach = getSiteMachinery(session.site.id);
+        const initialMile = getSiteMilestones(session.site.id);
+        const initialMat = getSiteMaterials(session.site.id);
+        const initialExp = getSiteExpenses(session.site.id);
+        logsRef.current = initialLogs;
+        machineryRef.current = initialMach;
+        milestonesRef.current = initialMile;
+        materialsRef.current = initialMat;
+        expensesRef.current = initialExp;
+
+        setLogs(initialLogs);
+        setMachinery(initialMach);
+        setMilestones(initialMile);
+        setMaterials(initialMat);
+        setExpenses(initialExp);
+        void hydrateSiteFromOfflineStores(session.site.id, loadGen);
+
+        if (session.keyHash) {
+          if (session.role === 'master' || session.role === 'owner') {
+            void saveOfflineMasterHash(session.keyHash);
+          } else if (session.role === 'supervisor') {
+            void saveOfflineSiteAuth(
+              session.site.id,
+              session.keyHash,
+              session.site.supervisor
+            );
+          }
+        }
+        if (session.tab) {
+          setActiveTab(session.tab);
+        }
+        if (!onlineAtBoot) {
+          setSyncStatus({ text: 'Offline Device Mode', state: 'local' });
+        }
+      }
+
       let { initialized } = initFirebaseApp();
-      if (!initialized) {
+      if (!initialized && onlineAtBoot) {
         const delayed = await waitForFirebaseSdkReady(8000);
         if (cancelled) return;
         initialized = delayed.initialized;
@@ -645,12 +705,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
       setIsCloudMode(initialized);
       if (initialized) {
-        setSyncStatus({ text: 'Firebase Ready', state: 'cloud' });
+        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+          setSyncStatus({ text: 'Cloud Ready', state: 'cloud' });
+        } else {
+          setSyncStatus({ text: 'Offline Device Mode', state: 'local' });
+        }
       }
 
-      const session = getStoredSession();
-      if (session) {
-        // If online with Firebase ready and an old legacy unverified session has no keyHash, prompt re-login securely
+      if (session && !restoredEarly) {
+        // Online with Cloud ready and an old legacy unverified session has no keyHash -> prompt re-login securely
         if (initialized && navigator.onLine && !session.keyHash) {
           clearStoredSession();
           showToast(
@@ -682,17 +745,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           setExpenses(initialExp);
           void hydrateSiteFromOfflineStores(session.site.id, loadGen);
 
-          if (session.keyHash) {
-            if (session.role === 'master' || session.role === 'owner') {
-              void saveOfflineMasterHash(session.keyHash);
-            } else if (session.role === 'supervisor') {
-              void saveOfflineSiteAuth(
-                session.site.id,
-                session.keyHash,
-                session.site.supervisor
-              );
-            }
-          }
           if (session.tab) {
             setActiveTab(session.tab);
           }
@@ -726,7 +778,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             meta: prev.meta,
             error:
               errCode === 'auth/operation-not-allowed'
-                ? 'Enable Anonymous Authentication in Firebase Console (Authentication -> Sign-in method -> Anonymous).'
+                ? 'Anonymous Authentication is disabled in Cloud Authentication settings.'
                 : null,
           }));
         }
@@ -766,7 +818,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     refreshSecurityMeta,
   ]);
 
-  // Subscribe to site Firestore collections when activeSite & Firebase are ready
+  // Subscribe to site Cloud collections when activeSite, Cloud SDK, and network are ready
   const attachListeners = useCallback(
     async (siteId: string, keyHash: string, role: AuthRole) => {
       const gen = ++listenerGenerationRef.current;
@@ -775,6 +827,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         unsubscribeRef.current = null;
       }
       if (!isFirebaseReady()) return;
+
+      // Never attach uncached Firestore onSnapshot listeners while offline (empty cache snapshots would wipe local/IDB data)
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        const pending = await getPendingSyncForSite(siteId);
+        if (gen !== listenerGenerationRef.current) return;
+        setSyncStatus(
+          pending.length > 0
+            ? { text: 'Offline — changes queued', state: 'syncing' }
+            : { text: 'Offline Device Mode', state: 'local' }
+        );
+        return;
+      }
 
       if (!keyHash && navigator.onLine) {
         forceSecurityLogout(
@@ -806,15 +870,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       await waitForFirestorePersistence();
       if (gen !== listenerGenerationRef.current) return;
 
-      if (navigator.onLine !== false) {
-        await flushPendingSyncQueue(siteId);
-        if (gen !== listenerGenerationRef.current) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setSyncStatus({ text: 'Offline Device Mode', state: 'local' });
+        return;
       }
 
+      await flushPendingSyncQueue(siteId);
+      if (gen !== listenerGenerationRef.current) return;
+
+      const shouldSkipCacheSnapshot = (
+        meta: { fromCache: boolean },
+        incomingLen: number,
+        existingLen: number
+      ): boolean => {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          return true;
+        }
+        if (
+          meta.fromCache &&
+          !hasLiveServerDataRef.current[siteId] &&
+          incomingLen === 0 &&
+          existingLen > 0
+        ) {
+          return true;
+        }
+        return false;
+      };
+
       expensesRulesBlockedRef.current = false;
-      setSyncStatus({ text: 'Connecting to Firebase…', state: 'syncing' });
+      setSyncStatus({ text: 'Connecting to Cloud…', state: 'syncing' });
       const { unsubscribeAll } = subscribeToSiteCollections(siteId, {
         onLogs: (incomingLogs, meta) => {
+          if (shouldSkipCacheSnapshot(meta, incomingLogs.length, logsRef.current.length)) {
+            return;
+          }
           if (!meta.fromCache) {
             hasLiveServerDataRef.current[siteId] = true;
           }
@@ -835,18 +924,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
               });
             } else if (meta.fromCache) {
               setSyncStatus({
-                text: 'Firebase cache — waiting for server…',
+                text: 'Local cache — waiting for server…',
                 state: 'syncing',
               });
             } else if (meta.hasPendingWrites) {
               setSyncStatus({ text: 'Syncing changes…', state: 'syncing' });
             } else {
-              setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+              setSyncStatus({ text: 'Cloud Synced', state: 'cloud' });
             }
           });
         },
         onLogsError: (err) => {
-          console.error('Firestore realtime listener error:', err);
+          console.error('Cloud realtime listener error:', err);
           if (err && err.code === 'permission-denied') {
             setSyncStatus({
               text: 'Access Revoked / Sign In Needed',
@@ -857,7 +946,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             );
           } else if (isFirestoreInternalAssertionError(err)) {
             setSyncStatus({
-              text: 'Reconnecting to Firebase…',
+              text: 'Reconnecting to Cloud…',
               state: 'syncing',
             });
             void recycleFirestoreInstance().then((ok) => {
@@ -867,12 +956,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             });
           } else {
             setSyncStatus({
-              text: 'Firebase Reconnecting…',
+              text: 'Cloud Reconnecting…',
               state: 'syncing',
             });
           }
         },
-        onMachinery: (incomingMachinery) => {
+        onMachinery: (incomingMachinery, meta) => {
+          if (
+            shouldSkipCacheSnapshot(
+              meta,
+              incomingMachinery.length,
+              machineryRef.current.length
+            )
+          ) {
+            return;
+          }
+          if (!meta.fromCache) {
+            hasLiveServerDataRef.current[siteId] = true;
+          }
           void getPendingSyncForSite(siteId).then((pending) => {
             if (gen !== listenerGenerationRef.current) return;
             const mergedMach = applyPendingToCollection(
@@ -885,7 +986,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             saveSiteMachinery(siteId, mergedMach);
           });
         },
-        onMilestones: (incomingMilestones) => {
+        onMilestones: (incomingMilestones, meta) => {
+          if (
+            shouldSkipCacheSnapshot(
+              meta,
+              incomingMilestones.length,
+              milestonesRef.current.length
+            )
+          ) {
+            return;
+          }
+          if (!meta.fromCache) {
+            hasLiveServerDataRef.current[siteId] = true;
+          }
           void getPendingSyncForSite(siteId).then((pending) => {
             if (gen !== listenerGenerationRef.current) return;
             const mergedMile = applyPendingToCollection(
@@ -898,7 +1011,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             saveSiteMilestones(siteId, mergedMile);
           });
         },
-        onMaterials: (incomingMaterials) => {
+        onMaterials: (incomingMaterials, meta) => {
+          if (
+            shouldSkipCacheSnapshot(
+              meta,
+              incomingMaterials.length,
+              materialsRef.current.length
+            )
+          ) {
+            return;
+          }
+          if (!meta.fromCache) {
+            hasLiveServerDataRef.current[siteId] = true;
+          }
           void getPendingSyncForSite(siteId).then((pending) => {
             if (gen !== listenerGenerationRef.current) return;
             const mergedMat = applyPendingToCollection(
@@ -911,7 +1036,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             saveSiteMaterials(siteId, mergedMat);
           });
         },
-        onExpenses: (incomingExpenses) => {
+        onExpenses: (incomingExpenses, meta) => {
+          if (
+            shouldSkipCacheSnapshot(
+              meta,
+              incomingExpenses.length,
+              expensesRef.current.length
+            )
+          ) {
+            return;
+          }
+          if (!meta.fromCache) {
+            hasLiveServerDataRef.current[siteId] = true;
+          }
           const wasBlocked = expensesRulesBlockedRef.current;
           expensesRulesBlockedRef.current = false;
           void getPendingSyncForSite(siteId).then((pending) => {
@@ -1066,6 +1203,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   // Lock body scroll only when fullscreen lightbox is open
   useEffect(() => {
     document.body.style.overflow = lightboxState ? 'hidden' : '';
+    return () => {
+      document.body.style.overflow = '';
+    };
   }, [lightboxState]);
 
   // Persist active session whenever site/user/tab/role/keyHash changes
@@ -1209,8 +1349,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
               action: 'error',
               error:
                 code === 'auth/operation-not-allowed'
-                  ? 'Enable Anonymous Authentication in Firebase Console (Authentication -> Sign-in method -> Anonymous).'
-                  : 'Unable to reach Firebase right now. Please check your internet connection and try again.',
+                  ? 'Anonymous Authentication is disabled in Cloud Authentication settings.'
+                  : 'Unable to reach Cloud server right now. Please check your internet connection and try again.',
             };
           }
           saveCachedSecurityMeta(metaRes.configured, metaRes.meta);
@@ -1625,7 +1765,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const clearDeviceMemory = useCallback(() => {
     if (
       !window.confirm(
-        'Are you sure you want to clear all saved sites & logs from this device? (Cloud data in Firebase will stay safe).'
+        'Are you sure you want to clear all saved sites & logs from this device? (Your Cloud data will stay safe).'
       )
     ) {
       return;
@@ -1725,17 +1865,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 
       if (isCloudMode && isFirebaseReady() && navigator.onLine !== false) {
         setFormSaving('daily-log-form', true);
-        setSyncStatus({ text: 'Saving to Firebase…', state: 'syncing' });
+        setSyncStatus({ text: 'Saving to Cloud…', state: 'syncing' });
         saveLogDoc(siteId, docId, payload, isNewLog)
           .then(() => {
             void removePendingSync(siteId, 'logs', docId, queuedAt);
-            setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+            setSyncStatus({ text: 'Cloud Synced', state: 'cloud' });
             showToast(
-              `Daily Log for ${payload.date} successfully saved to Firebase.`
+              `Daily Log for ${payload.date} successfully saved to Cloud.`
             );
           })
           .catch((err: any) => {
-            console.error('Firestore save/update FAILED:', err);
+            console.error('Cloud save/update FAILED:', err);
             setSyncStatus({ text: 'Local Copy Saved', state: 'syncing' });
             showToast(
               `Daily Log for ${payload.date} saved locally. Cloud sync will retry automatically.`
@@ -1759,7 +1899,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!target) return;
 
       const confirmed = window.confirm(
-        `Are you sure you want to delete the log for ${target.date}?\n\nThis log will be permanently deleted from both Firebase Cloud Database and local storage.`
+        `Are you sure you want to delete the log for ${target.date}?\n\nThis log will be permanently deleted from both Cloud Database and local storage.`
       );
       if (!confirmed) return;
 
@@ -1780,16 +1920,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       const online =
         typeof navigator === 'undefined' ? true : navigator.onLine !== false;
       if (isCloudMode && isFirebaseReady() && online) {
-        setSyncStatus({ text: 'Deleting from Firebase…', state: 'syncing' });
+        setSyncStatus({ text: 'Deleting from Cloud…', state: 'syncing' });
         try {
           await deleteLogDoc(siteId, logId);
           await removePendingSync(siteId, 'logs', logId, queuedAt);
-          setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+          setSyncStatus({ text: 'Cloud Synced', state: 'cloud' });
           showToast(
             `Log for ${target.date} successfully deleted from database!`
           );
         } catch (err: any) {
-          console.error('Firestore delete failed (queued for retry):', err);
+          console.error('Cloud delete failed (queued for retry):', err);
           setSyncStatus({ text: 'Local Copy Updated', state: 'syncing' });
           showToast(
             `Log for ${target.date} removed locally. Cloud sync will retry online.`
@@ -1843,20 +1983,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       if (isCloudMode && isFirebaseReady() && online) {
         setFormSaving('machinery-form', true);
         setSyncStatus({
-          text: 'Saving Machinery to Firebase...',
+          text: 'Saving Machinery to Cloud...',
           state: 'syncing',
         });
         saveMachineryDocAndSyncLogs(siteId, docId, payload, oldDate)
           .then(() => {
             void removePendingSync(siteId, 'machinery', docId, queuedAt);
-            setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
-            showToast('Machinery log successfully saved to Firebase!');
+            setSyncStatus({ text: 'Cloud Synced', state: 'cloud' });
+            showToast('Machinery log successfully saved to Cloud!');
           })
           .catch((err: any) => {
             console.error('Machinery save failed:', err);
             setSyncStatus({ text: 'Local Copy Saved', state: 'syncing' });
             showToast(
-              'Machinery saved locally. Firebase sync will retry when connection is available.'
+              'Machinery saved locally. Cloud sync will retry when connection is available.'
             );
           })
           .finally(() => {
@@ -1904,11 +2044,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       const online =
         typeof navigator === 'undefined' ? true : navigator.onLine !== false;
       if (isCloudMode && isFirebaseReady() && online) {
-        setSyncStatus({ text: 'Deleting from Firebase...', state: 'syncing' });
+        setSyncStatus({ text: 'Deleting from Cloud...', state: 'syncing' });
         try {
           await deleteMachineryDocAndSyncLogs(siteId, id, targetDate);
           await removePendingSync(siteId, 'machinery', id, queuedAt);
-          setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+          setSyncStatus({ text: 'Cloud Synced', state: 'cloud' });
         } catch (err) {
           console.error('Machinery delete failed:', err);
           setSyncStatus({ text: 'Local Copy Updated', state: 'syncing' });
@@ -1950,13 +2090,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       if (isCloudMode && isFirebaseReady() && online) {
         setFormSaving('milestone-form', true);
         setSyncStatus({
-          text: 'Saving milestone to Firebase...',
+          text: 'Saving milestone to Cloud...',
           state: 'syncing',
         });
         try {
           await saveMilestoneDoc(siteId, docId, payload);
           await removePendingSync(siteId, 'milestones', docId, queuedAt);
-          setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+          setSyncStatus({ text: 'Cloud Synced', state: 'cloud' });
           showToast(
             isEdit
               ? 'Milestone updated successfully!'
@@ -2010,13 +2150,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         typeof navigator === 'undefined' ? true : navigator.onLine !== false;
       if (isCloudMode && isFirebaseReady() && online) {
         setSyncStatus({
-          text: 'Deleting milestone from Firebase...',
+          text: 'Deleting milestone from Cloud...',
           state: 'syncing',
         });
         try {
           await deleteMilestoneDoc(siteId, id);
           await removePendingSync(siteId, 'milestones', id, queuedAt);
-          setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+          setSyncStatus({ text: 'Cloud Synced', state: 'cloud' });
         } catch (err) {
           console.error('Milestone delete failed:', err);
           setSyncStatus({ text: 'Local Copy Updated', state: 'syncing' });
@@ -2078,16 +2218,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       if (isCloudMode && isFirebaseReady() && online) {
         setFormSaving('material-form', true);
         setSyncStatus({
-          text: 'Saving Material to Firebase…',
+          text: 'Saving Material to Cloud…',
           state: 'syncing',
         });
         saveMaterialDoc(siteId, docId, payload)
           .then(() => {
             void removePendingSync(siteId, 'materials', docId, queuedAt);
-            setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+            setSyncStatus({ text: 'Cloud Synced', state: 'cloud' });
           })
           .catch((err) => {
-            console.error('Error saving material to Firestore:', err);
+            console.error('Error saving material to cloud:', err);
             setSyncStatus({ text: 'Local Copy Saved', state: 'syncing' });
             showToast(
               'Material saved locally. Cloud sync will retry automatically.'
@@ -2134,15 +2274,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         typeof navigator === 'undefined' ? true : navigator.onLine !== false;
       if (isCloudMode && isFirebaseReady() && online) {
         setSyncStatus({
-          text: 'Updating Firebase…',
+          text: 'Updating Cloud…',
           state: 'syncing',
         });
         try {
           await deleteMaterialDoc(siteId, materialId);
           await removePendingSync(siteId, 'materials', materialId, queuedAt);
-          setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+          setSyncStatus({ text: 'Cloud Synced', state: 'cloud' });
         } catch (err) {
-          console.error('Error deleting material from Firestore:', err);
+          console.error('Error deleting material from cloud:', err);
           setSyncStatus({ text: 'Local Copy Updated', state: 'syncing' });
         }
       }
@@ -2187,13 +2327,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         queuedAt,
       });
 
+      const isPhotoRecord = payload.recordType === 'photo';
       const online =
         typeof navigator === 'undefined' ? true : navigator.onLine !== false;
       showToast(
         online
-          ? isEdit
-            ? 'Expense entry updated!'
-            : 'Expense added to Site Cash!'
+          ? isPhotoRecord
+            ? isEdit
+              ? 'Site cash photo updated!'
+              : 'Site cash photo added!'
+            : isEdit
+              ? 'Expense entry updated!'
+              : 'Expense added to Site Cash!'
           : 'Saved locally (offline). Will sync to cloud when online.'
       );
 
@@ -2205,27 +2350,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       ) {
         setFormSaving('expense-form', true);
         setSyncStatus({
-          text: 'Saving Expense to Firebase…',
+          text: isPhotoRecord
+            ? 'Saving Photo to Cloud…'
+            : 'Saving Expense to Cloud…',
           state: 'syncing',
         });
         saveExpenseDoc(siteId, docId, payload)
           .then(() => {
             expensesRulesBlockedRef.current = false;
             void removePendingSync(siteId, 'expenses', docId, queuedAt);
-            setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+            setSyncStatus({ text: 'Cloud Synced', state: 'cloud' });
           })
           .catch((err: any) => {
             if (err?.code === 'permission-denied') {
               expensesRulesBlockedRef.current = true;
-              setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+              setSyncStatus({ text: 'Cloud Synced', state: 'cloud' });
               showToast(
-                'Saved locally! Publish firestore.rules in Firebase Console for cloud sync.'
+                'Saved locally! Cloud sync will activate once server permissions update.'
               );
             } else {
-              console.error('Error saving expense to Firestore:', err);
+              console.error('Error saving expense to cloud:', err);
               setSyncStatus({ text: 'Local Copy Saved', state: 'syncing' });
               showToast(
-                'Expense saved locally. Cloud sync will retry automatically.'
+                isPhotoRecord
+                  ? 'Photo saved locally. Cloud sync will retry automatically.'
+                  : 'Expense saved locally. Cloud sync will retry automatically.'
               );
             }
           })
@@ -2242,12 +2391,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!activeSite || !expenseId) return;
       const siteId = activeSite.id;
       const item = expensesRef.current.find((ex) => ex.id === expenseId);
+      const isPhotoRecord = item?.recordType === 'photo';
       const label =
         item && item.title
           ? `"${item.title}" (Rs. ${Number(item.amount || 0).toLocaleString()})`
           : 'this expense entry';
       const confirmed = window.confirm(
-        `Are you sure you want to delete ${label}?\n\nThis cash expense record will be permanently deleted.`
+        isPhotoRecord
+          ? 'Are you sure you want to remove this site cash photo?'
+          : `Are you sure you want to delete ${label}?\n\nThis cash expense record will be permanently deleted.`
       );
       if (!confirmed) return;
 
@@ -2255,7 +2407,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       expensesRef.current = updated;
       setExpenses(updated);
       saveSiteExpenses(siteId, updated);
-      showToast('Expense entry deleted.');
+      showToast(
+        isPhotoRecord ? 'Site cash photo removed.' : 'Expense entry deleted.'
+      );
 
       const queuedAt = Date.now();
       void enqueuePendingSync({
@@ -2275,19 +2429,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         !expensesRulesBlockedRef.current
       ) {
         setSyncStatus({
-          text: 'Updating Firebase…',
+          text: 'Updating Cloud…',
           state: 'syncing',
         });
         try {
           await deleteExpenseDoc(siteId, expenseId);
           await removePendingSync(siteId, 'expenses', expenseId, queuedAt);
-          setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+          setSyncStatus({ text: 'Cloud Synced', state: 'cloud' });
         } catch (err: any) {
           if (err?.code === 'permission-denied') {
             expensesRulesBlockedRef.current = true;
-            setSyncStatus({ text: 'Firebase Synced', state: 'cloud' });
+            setSyncStatus({ text: 'Cloud Synced', state: 'cloud' });
           } else {
-            console.error('Error deleting expense from Firestore:', err);
+            console.error('Error deleting expense from cloud:', err);
             setSyncStatus({ text: 'Local Copy Updated', state: 'syncing' });
           }
         }

@@ -430,7 +430,7 @@ export const LoginView: React.FC = () => {
         <div className="mb-4 rounded-2xl border border-[rgba(180,83,9,0.25)] bg-[var(--ae-amber-soft)] px-3.5 py-3 text-xs text-[var(--ae-amber)] flex items-start gap-2.5">
           <i className="fa-solid fa-triangle-exclamation mt-0.5 ae-icon-polished" />
           <div className="flex-1">
-            <p className="font-bold">Firebase Auth Connection Check</p>
+            <p className="font-bold">Cloud Connection Check</p>
             <p className="mt-0.5 text-[11px] leading-relaxed">
               {securityStatus.error}
             </p>

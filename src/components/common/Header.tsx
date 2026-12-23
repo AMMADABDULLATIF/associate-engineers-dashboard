@@ -151,13 +151,12 @@ export const Header: React.FC = React.memo(() => {
 
             <div
               id="cloud-sync-badge"
+              title={syncStatus.text}
+              aria-label={syncStatus.text}
               className={`${badgeStyleClass} h-[34px] px-3 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1.5`}
             >
               <span id="sync-status-dot" className={dotClass} />
               <i id="sync-status-icon" className={iconClass} />
-              <span id="sync-status-text" className="hidden md:inline whitespace-nowrap">
-                {syncStatus.text}
-              </span>
             </div>
 
             <button

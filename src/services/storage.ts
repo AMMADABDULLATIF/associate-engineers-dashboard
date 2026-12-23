@@ -236,18 +236,25 @@ function mergeOfflineVaults(
   };
 }
 
+let cachedOfflineDbPromise: Promise<IDBDatabase | null> | null = null;
+
 function openOfflineAuthDb(): Promise<IDBDatabase | null> {
   if (typeof window === 'undefined' || !window.indexedDB) {
     return Promise.resolve(null);
   }
-  return new Promise((resolve) => {
+  if (cachedOfflineDbPromise) {
+    return cachedOfflineDbPromise;
+  }
+
+  cachedOfflineDbPromise = new Promise((resolve) => {
     let settled = false;
     const timer = window.setTimeout(() => {
       if (!settled) {
         settled = true;
+        cachedOfflineDbPromise = null;
         resolve(null);
       }
-    }, 1500);
+    }, 2800);
 
     try {
       const req = window.indexedDB.open(
@@ -271,19 +278,26 @@ function openOfflineAuthDb(): Promise<IDBDatabase | null> {
         }
       };
       req.onsuccess = () => {
-        if (!settled) {
-          settled = true;
-          window.clearTimeout(timer);
-          resolve(req.result);
-        } else {
+        const db = req.result;
+        db.onclose = () => {
+          cachedOfflineDbPromise = null;
+        };
+        db.onversionchange = () => {
+          cachedOfflineDbPromise = null;
           try {
-            req.result.close();
+            db.close();
           } catch {
             // ignore
           }
+        };
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(db);
         }
       };
       req.onerror = () => {
+        cachedOfflineDbPromise = null;
         if (!settled) {
           settled = true;
           window.clearTimeout(timer);
@@ -291,6 +305,7 @@ function openOfflineAuthDb(): Promise<IDBDatabase | null> {
         }
       };
       req.onblocked = () => {
+        cachedOfflineDbPromise = null;
         if (!settled) {
           settled = true;
           window.clearTimeout(timer);
@@ -298,6 +313,7 @@ function openOfflineAuthDb(): Promise<IDBDatabase | null> {
         }
       };
     } catch {
+      cachedOfflineDbPromise = null;
       if (!settled) {
         settled = true;
         window.clearTimeout(timer);
@@ -305,6 +321,8 @@ function openOfflineAuthDb(): Promise<IDBDatabase | null> {
       }
     }
   });
+
+  return cachedOfflineDbPromise;
 }
 
 async function readVaultFromIndexedDb(): Promise<OfflineAuthVault | null> {
@@ -317,7 +335,7 @@ async function readVaultFromIndexedDb(): Promise<OfflineAuthVault | null> {
         settled = true;
         resolve(null);
       }
-    }, 1000);
+    }, 2000);
 
     try {
       const tx = db.transaction(OFFLINE_AUTH_STORE, 'readonly');
@@ -337,23 +355,11 @@ async function readVaultFromIndexedDb(): Promise<OfflineAuthVault | null> {
           resolve(null);
         }
       };
-      tx.oncomplete = () => {
-        try {
-          db.close();
-        } catch {
-          // ignore
-        }
-      };
       tx.onabort = () => {
         if (!settled) {
           settled = true;
           window.clearTimeout(timer);
           resolve(null);
-        }
-        try {
-          db.close();
-        } catch {
-          // ignore
         }
       };
     } catch {
@@ -376,7 +382,7 @@ async function writeVaultToIndexedDb(vault: OfflineAuthVault): Promise<void> {
         settled = true;
         resolve();
       }
-    }, 1000);
+    }, 2000);
 
     try {
       const tx = db.transaction(OFFLINE_AUTH_STORE, 'readwrite');
@@ -387,11 +393,6 @@ async function writeVaultToIndexedDb(vault: OfflineAuthVault): Promise<void> {
           settled = true;
           window.clearTimeout(timer);
           resolve();
-        }
-        try {
-          db.close();
-        } catch {
-          // ignore
         }
       };
       tx.onerror = () => {
@@ -491,11 +492,6 @@ export async function clearOfflineAuthVault(): Promise<void> {
       ].filter((name) => db.objectStoreNames.contains(name));
       if (!stores.length) {
         window.clearTimeout(timer);
-        try {
-          db.close();
-        } catch {
-          // ignore
-        }
         resolve();
         return;
       }
@@ -505,11 +501,6 @@ export async function clearOfflineAuthVault(): Promise<void> {
       });
       tx.oncomplete = () => {
         window.clearTimeout(timer);
-        try {
-          db.close();
-        } catch {
-          // ignore
-        }
         resolve();
       };
       tx.onerror = () => {
@@ -533,11 +524,6 @@ async function readIdbStoreValue<T>(
 ): Promise<T | null> {
   const db = await openOfflineAuthDb();
   if (!db || !db.objectStoreNames.contains(storeName)) {
-    try {
-      db?.close();
-    } catch {
-      // ignore
-    }
     return null;
   }
   return new Promise((resolve) => {
@@ -547,7 +533,7 @@ async function readIdbStoreValue<T>(
         settled = true;
         resolve(null);
       }
-    }, 1200);
+    }, 2400);
     try {
       const tx = db.transaction(storeName, 'readonly');
       const req = tx.objectStore(storeName).get(key);
@@ -565,23 +551,11 @@ async function readIdbStoreValue<T>(
           resolve(null);
         }
       };
-      tx.oncomplete = () => {
-        try {
-          db.close();
-        } catch {
-          // ignore
-        }
-      };
       tx.onabort = () => {
         if (!settled) {
           settled = true;
           window.clearTimeout(timer);
           resolve(null);
-        }
-        try {
-          db.close();
-        } catch {
-          // ignore
         }
       };
     } catch {
@@ -601,11 +575,6 @@ async function writeIdbStoreValue(
 ): Promise<void> {
   const db = await openOfflineAuthDb();
   if (!db || !db.objectStoreNames.contains(storeName)) {
-    try {
-      db?.close();
-    } catch {
-      // ignore
-    }
     return;
   }
   return new Promise((resolve) => {
@@ -615,7 +584,7 @@ async function writeIdbStoreValue(
         settled = true;
         resolve();
       }
-    }, 1200);
+    }, 2400);
     try {
       const tx = db.transaction(storeName, 'readwrite');
       tx.objectStore(storeName).put(value, key);
@@ -624,11 +593,6 @@ async function writeIdbStoreValue(
           settled = true;
           window.clearTimeout(timer);
           resolve();
-        }
-        try {
-          db.close();
-        } catch {
-          // ignore
         }
       };
       tx.onerror = () => {
@@ -658,11 +622,6 @@ async function writeIdbStoreValue(
 async function deleteIdbStoreKey(storeName: string, key: string): Promise<void> {
   const db = await openOfflineAuthDb();
   if (!db || !db.objectStoreNames.contains(storeName)) {
-    try {
-      db?.close();
-    } catch {
-      // ignore
-    }
     return;
   }
   return new Promise((resolve) => {
@@ -672,7 +631,7 @@ async function deleteIdbStoreKey(storeName: string, key: string): Promise<void> 
         settled = true;
         resolve();
       }
-    }, 1000);
+    }, 2000);
     try {
       const tx = db.transaction(storeName, 'readwrite');
       tx.objectStore(storeName).delete(key);
@@ -681,11 +640,6 @@ async function deleteIdbStoreKey(storeName: string, key: string): Promise<void> 
           settled = true;
           window.clearTimeout(timer);
           resolve();
-        }
-        try {
-          db.close();
-        } catch {
-          // ignore
         }
       };
       tx.onerror = () => {
@@ -715,11 +669,6 @@ async function deleteIdbStoreKey(storeName: string, key: string): Promise<void> 
 async function readAllPendingIdb(): Promise<PendingSyncItem[]> {
   const db = await openOfflineAuthDb();
   if (!db || !db.objectStoreNames.contains(OFFLINE_PENDING_SYNC_STORE)) {
-    try {
-      db?.close();
-    } catch {
-      // ignore
-    }
     return [];
   }
   return new Promise((resolve) => {
@@ -729,7 +678,7 @@ async function readAllPendingIdb(): Promise<PendingSyncItem[]> {
         settled = true;
         resolve([]);
       }
-    }, 1200);
+    }, 2400);
     try {
       const tx = db.transaction(OFFLINE_PENDING_SYNC_STORE, 'readonly');
       const req = tx.objectStore(OFFLINE_PENDING_SYNC_STORE).getAll();
@@ -747,23 +696,11 @@ async function readAllPendingIdb(): Promise<PendingSyncItem[]> {
           resolve([]);
         }
       };
-      tx.oncomplete = () => {
-        try {
-          db.close();
-        } catch {
-          // ignore
-        }
-      };
       tx.onabort = () => {
         if (!settled) {
           settled = true;
           window.clearTimeout(timer);
           resolve([]);
-        }
-        try {
-          db.close();
-        } catch {
-          // ignore
         }
       };
     } catch {
@@ -1037,7 +974,15 @@ export function saveSiteExpenses(
   expenses: ExpenseRecord[]
 ): void {
   const key = STORAGE_KEYS.EXPENSES_PREFIX + siteId;
-  writeJson(key, expenses);
+  const saved = writeJson(key, expenses);
+  if (!saved && Array.isArray(expenses)) {
+    const slimExpenses = expenses.map((ex) => ({
+      ...ex,
+      ...(ex.image ? { image: '' } : {}),
+      ...(ex.images ? { images: [] } : {}),
+    }));
+    writeJson(key, slimExpenses);
+  }
   void writeIdbStoreValue(OFFLINE_SITE_DATA_STORE, key, expenses);
 }
 
@@ -1053,6 +998,120 @@ export async function getSiteExpensesOffline(
     return idbList;
   }
   return getSiteExpenses(siteId);
+}
+
+export async function readAllSiteCollectionsOffline(siteId: string): Promise<{
+  logs: DailyLogRecord[];
+  machinery: MachineryRecord[];
+  milestones: MilestoneRecord[];
+  materials: MaterialEntry[];
+  expenses: ExpenseRecord[];
+  pending: PendingSyncItem[];
+}> {
+  const lsLogs = getSiteLogs(siteId);
+  const lsMach = getSiteMachinery(siteId);
+  const lsMile = getSiteMilestones(siteId);
+  const lsMat = getSiteMaterials(siteId);
+  const lsExp = getSiteExpenses(siteId);
+  const lsPending = readPendingSyncLs().filter((x) => x.siteId === siteId);
+
+  const db = await openOfflineAuthDb();
+  if (
+    !db ||
+    !db.objectStoreNames.contains(OFFLINE_SITE_DATA_STORE) ||
+    !db.objectStoreNames.contains(OFFLINE_PENDING_SYNC_STORE)
+  ) {
+    return {
+      logs: lsLogs,
+      machinery: lsMach,
+      milestones: lsMile,
+      materials: lsMat,
+      expenses: lsExp,
+      pending: lsPending.sort((a, b) => a.queuedAt - b.queuedAt),
+    };
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finishFallback = () => {
+      if (settled) return;
+      settled = true;
+      resolve({
+        logs: lsLogs,
+        machinery: lsMach,
+        milestones: lsMile,
+        materials: lsMat,
+        expenses: lsExp,
+        pending: lsPending.sort((a, b) => a.queuedAt - b.queuedAt),
+      });
+    };
+
+    const timer = window.setTimeout(finishFallback, 2800);
+
+    try {
+      const tx = db.transaction(
+        [OFFLINE_SITE_DATA_STORE, OFFLINE_PENDING_SYNC_STORE],
+        'readonly'
+      );
+      const dataStore = tx.objectStore(OFFLINE_SITE_DATA_STORE);
+      const pendingStore = tx.objectStore(OFFLINE_PENDING_SYNC_STORE);
+
+      const reqLogs = dataStore.get(STORAGE_KEYS.LOGS_PREFIX + siteId);
+      const reqMach = dataStore.get(STORAGE_KEYS.MACHINERY_PREFIX + siteId);
+      const reqMile = dataStore.get(STORAGE_KEYS.MILESTONES_PREFIX + siteId);
+      const reqMat = dataStore.get(STORAGE_KEYS.MATERIALS_PREFIX + siteId);
+      const reqExp = dataStore.get(STORAGE_KEYS.EXPENSES_PREFIX + siteId);
+      const reqPending = pendingStore.getAll();
+
+      tx.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+
+        const pickList = <T,>(idbRes: unknown, lsRes: T[]): T[] => {
+          if (Array.isArray(idbRes) && idbRes.length >= lsRes.length) {
+            return idbRes as T[];
+          }
+          return lsRes;
+        };
+
+        const idbPending: PendingSyncItem[] = Array.isArray(reqPending.result)
+          ? reqPending.result.filter((x: PendingSyncItem) => x.siteId === siteId)
+          : [];
+        const byKey = new Map<string, PendingSyncItem>();
+        lsPending.forEach((item) => byKey.set(item.key, item));
+        idbPending.forEach((item) => {
+          const prev = byKey.get(item.key);
+          if (!prev || item.queuedAt >= prev.queuedAt) {
+            byKey.set(item.key, item);
+          }
+        });
+
+        resolve({
+          logs: pickList<DailyLogRecord>(reqLogs.result, lsLogs),
+          machinery: pickList<MachineryRecord>(reqMach.result, lsMach),
+          milestones: pickList<MilestoneRecord>(reqMile.result, lsMile),
+          materials: pickList<MaterialEntry>(reqMat.result, lsMat),
+          expenses: pickList<ExpenseRecord>(reqExp.result, lsExp),
+          pending: Array.from(byKey.values()).sort(
+            (a, b) => a.queuedAt - b.queuedAt
+          ),
+        });
+      };
+
+      tx.onerror = () => {
+        window.clearTimeout(timer);
+        finishFallback();
+      };
+      tx.onabort = () => {
+        window.clearTimeout(timer);
+        finishFallback();
+      };
+    } catch {
+      window.clearTimeout(timer);
+      finishFallback();
+    }
+  });
 }
 
 export function getDailyDraft(siteId: string): DailyDraftPayload | null {

@@ -72,7 +72,7 @@ function installIndexedDbAbortGuard(): void {
     if (isFirestoreInternalAssertionError(event.reason)) {
       event.preventDefault();
       console.warn(
-        'Recovering Firestore client after transient internal state error:',
+        'Recovering Cloud client after transient internal state error:',
         event.reason?.message || event.reason
       );
       void recycleFirestoreInstance();
@@ -299,8 +299,8 @@ async function firestoreGetDocRest(
   } catch (fetchErr: any) {
     const err: any = new Error(
       fetchErr?.name === 'AbortError'
-        ? 'Firebase request timed out. Please check your internet connection.'
-        : 'Unable to reach Firebase server. Please check your internet connection.'
+        ? 'Cloud request timed out. Please check your internet connection.'
+        : 'Unable to reach cloud server. Please check your internet connection.'
     );
     err.code = fetchErr?.name === 'AbortError' ? 'timeout' : 'unavailable';
     throw err;
@@ -321,7 +321,7 @@ async function firestoreGetDocRest(
   }
 
   if (!res.ok) {
-    const err: any = new Error('Unable to reach Firebase server.');
+    const err: any = new Error('Unable to reach cloud server.');
     err.code = 'unavailable';
     throw err;
   }
@@ -385,8 +385,8 @@ async function firestoreWriteDocRest(
   } catch (fetchErr: any) {
     const err: any = new Error(
       fetchErr?.name === 'AbortError'
-        ? 'Firebase request timed out. Please check your internet connection.'
-        : 'Unable to reach Firebase server. Please check your internet connection.'
+        ? 'Cloud request timed out. Please check your internet connection.'
+        : 'Unable to reach cloud server. Please check your internet connection.'
     );
     err.code = fetchErr?.name === 'AbortError' ? 'timeout' : 'unavailable';
     throw err;
@@ -399,7 +399,7 @@ async function firestoreWriteDocRest(
   }
 
   if (!res.ok) {
-    const err: any = new Error('Unable to save changes to Firebase server.');
+    const err: any = new Error('Unable to save changes to cloud server.');
     err.code = 'unavailable';
     throw err;
   }
@@ -619,7 +619,7 @@ export function initFirebaseApp(): { initialized: boolean; db: any } {
 
     return { initialized: true, db: dbInstance };
   } catch (err) {
-    console.warn('Firebase initialization warning:', err);
+    console.warn('Cloud initialization warning:', err);
     firebaseInitialized = false;
     dbInstance = null;
     initAttempted = false;
@@ -825,13 +825,13 @@ export async function ensureFirebaseAuth(
   const runAuth = (async () => {
     const auth = await ensureAuthInstanceReady();
     if (!isFirebaseReady()) {
-      return { ok: false as const, error: new Error('Firebase unavailable') };
+      return { ok: false as const, error: new Error('Cloud service unavailable') };
     }
     if (!auth) {
       return {
         ok: false as const,
         error: new Error(
-          'Firebase Auth SDK could not load. Refresh the app once while online.'
+          'Authentication service could not load. Refresh the app once while online.'
         ),
       };
     }
@@ -871,7 +871,7 @@ export async function ensureFirebaseAuth(
           await withOperationTimeout(
             auth.currentUser.getIdToken(shouldForceRefresh),
             8000,
-            'Connection is slow — retrying Firebase session.'
+            'Connection is slow — retrying cloud session.'
           );
           if (shouldForceRefresh) {
             await new Promise<void>((resolve) => window.setTimeout(resolve, 260));
@@ -903,7 +903,7 @@ export async function ensureFirebaseAuth(
         const cred = await withOperationTimeout<any>(
           auth.signInAnonymously(),
           8000,
-          'Firebase authentication timed out.'
+          'Cloud authentication timed out.'
         );
         lastFreshSignInAt = Date.now();
         if (cred?.user && typeof cred.user.getIdToken === 'function') {
@@ -1171,14 +1171,14 @@ export async function signInOwnerWithGoogle(
     }
     const auth = syncAuth || (await ensureAuthInstanceReady());
     if (!auth || !window.firebase?.auth?.GoogleAuthProvider) {
-      return { ok: false, error: 'Firebase Auth is not ready yet. Please refresh once.' };
+      return { ok: false, error: 'Authentication service is not ready yet. Please refresh once.' };
     }
     return startRedirect(auth);
   }
 
   const auth = syncAuth || (await ensureAuthInstanceReady());
   if (!auth || !window.firebase?.auth?.GoogleAuthProvider) {
-    return { ok: false, error: 'Firebase Auth is not ready yet. Please refresh once.' };
+    return { ok: false, error: 'Authentication service is not ready yet. Please refresh once.' };
   }
 
   try {
@@ -1238,14 +1238,14 @@ export async function signInOwnerWithGoogle(
           : 'this domain';
       return {
         ok: false,
-        error: `Add "${host}" to Firebase Console -> Authentication -> Settings -> Authorized domains.`,
+        error: `Domain "${host}" is not authorized for sign-in in Cloud Authentication settings.`,
       };
     }
     if (code === 'auth/operation-not-allowed') {
       return {
         ok: false,
         error:
-          'Google Sign-In is not enabled in Firebase Console (Authentication -> Sign-in method -> Google).',
+          'Google Sign-In is disabled in Cloud Authentication settings.',
       };
     }
     return { ok: false, error: err?.message || 'Google authentication failed.' };
@@ -1628,7 +1628,7 @@ export async function verifySetupOrMasterProof(
       role: null,
       error: formatAuthErrorMessage(
         masterRes.reason || setupRes.reason,
-        'Unable to reach Firebase security service.'
+        'Unable to reach cloud security service.'
       ),
     };
   }
@@ -1701,7 +1701,7 @@ export async function checkSiteStatus(
       ok: false,
       error: formatAuthErrorMessage(
         err,
-        'Unable to reach Firebase security service.'
+        'Unable to reach cloud security service.'
       ),
     };
   }
@@ -1845,7 +1845,7 @@ export async function authenticateLockedSite(params: {
           ok: false,
           error: formatAuthErrorMessage(
             masterRes.reason || keyRes.reason,
-            'Unable to reach Firebase server. Please check your internet connection and retry.'
+            'Unable to reach cloud server. Please check your internet connection and retry.'
           ),
         };
       }
@@ -1867,7 +1867,7 @@ export async function authenticateLockedSite(params: {
         error:
           sessionStatus === 'invalid'
             ? 'Access Denied! Unable to verify secure site session.'
-            : 'Unable to reach Firebase right now. Please check your internet connection and try again.',
+            : 'Unable to reach cloud server right now. Please check your internet connection and try again.',
       };
     }
 
@@ -2274,11 +2274,11 @@ export async function rotateSiteAccessCode(params: {
 
 function formatAuthErrorMessage(
   err: any,
-  fallback = 'Unable to connect to Firebase. Please check your internet connection and try again.'
+  fallback = 'Unable to connect to cloud server. Please check your internet connection and try again.'
 ): string {
   const code = String(err?.code || '').toLowerCase();
   if (code === 'auth/operation-not-allowed') {
-    return 'Enable Anonymous Authentication in Firebase Console (Authentication -> Sign-in method -> Anonymous).';
+    return 'Anonymous Authentication is disabled in Cloud Authentication settings.';
   }
   if (isFirestoreInternalAssertionError(err)) {
     return 'Connection reset automatically. Please try again.';
@@ -2288,7 +2288,7 @@ function formatAuthErrorMessage(
     code === 'timeout' ||
     code === 'unavailable'
   ) {
-    return 'Unable to reach Firebase right now. Please check your internet connection and try again.';
+    return 'Unable to reach cloud server right now. Please check your internet connection and try again.';
   }
   return err?.message || fallback;
 }
@@ -2297,18 +2297,20 @@ export interface SiteListeners {
   unsubscribeAll: () => void;
 }
 
+export interface SnapshotMeta {
+  fromCache: boolean;
+  hasPendingWrites: boolean;
+}
+
 export function subscribeToSiteCollections(
   siteId: string,
   callbacks: {
-    onLogs: (
-      logs: DailyLogRecord[],
-      meta: { fromCache: boolean; hasPendingWrites: boolean }
-    ) => void;
+    onLogs: (logs: DailyLogRecord[], meta: SnapshotMeta) => void;
     onLogsError: (err: any) => void;
-    onMachinery: (items: MachineryRecord[]) => void;
-    onMilestones: (items: MilestoneRecord[]) => void;
-    onMaterials: (items: MaterialEntry[]) => void;
-    onExpenses?: (items: ExpenseRecord[]) => void;
+    onMachinery: (items: MachineryRecord[], meta: SnapshotMeta) => void;
+    onMilestones: (items: MilestoneRecord[], meta: SnapshotMeta) => void;
+    onMaterials: (items: MaterialEntry[], meta: SnapshotMeta) => void;
+    onExpenses?: (items: ExpenseRecord[], meta: SnapshotMeta) => void;
     onExpensesError?: (err: any) => void;
   }
 ): SiteListeners {
@@ -2317,6 +2319,10 @@ export function subscribeToSiteCollections(
   }
 
   const unsubs: Array<() => void> = [];
+  const snapMeta = (snapshot: any): SnapshotMeta => ({
+    fromCache: Boolean(snapshot?.metadata?.fromCache),
+    hasPendingWrites: Boolean(snapshot?.metadata?.hasPendingWrites),
+  });
 
   try {
     const unsubLogs = dbInstance
@@ -2330,10 +2336,7 @@ export function subscribeToSiteCollections(
           snapshot.forEach((doc: any) => {
             logs.push({ id: doc.id, ...doc.data() });
           });
-          callbacks.onLogs(logs, {
-            fromCache: Boolean(snapshot.metadata?.fromCache),
-            hasPendingWrites: Boolean(snapshot.metadata?.hasPendingWrites),
-          });
+          callbacks.onLogs(logs, snapMeta(snapshot));
         },
         (err: any) => callbacks.onLogsError(err)
       );
@@ -2348,12 +2351,13 @@ export function subscribeToSiteCollections(
       .doc(siteId)
       .collection('machinery')
       .onSnapshot(
+        { includeMetadataChanges: true },
         (snapshot: any) => {
           const list: MachineryRecord[] = [];
           snapshot.forEach((doc: any) => {
             list.push({ id: doc.id, ...doc.data() });
           });
-          callbacks.onMachinery(list);
+          callbacks.onMachinery(list, snapMeta(snapshot));
         },
         (err: any) => console.error('Machinery listener error:', err)
       );
@@ -2368,12 +2372,13 @@ export function subscribeToSiteCollections(
       .doc(siteId)
       .collection('milestones')
       .onSnapshot(
+        { includeMetadataChanges: true },
         (snapshot: any) => {
           const list: MilestoneRecord[] = [];
           snapshot.forEach((doc: any) => {
             list.push({ id: doc.id, ...doc.data() });
           });
-          callbacks.onMilestones(list);
+          callbacks.onMilestones(list, snapMeta(snapshot));
         },
         (err: any) => console.error('Milestones listener error:', err)
       );
@@ -2388,6 +2393,7 @@ export function subscribeToSiteCollections(
       .doc(siteId)
       .collection('materials')
       .onSnapshot(
+        { includeMetadataChanges: true },
         (snapshot: any) => {
           const list: MaterialEntry[] = [];
           snapshot.forEach((doc: any) => {
@@ -2402,7 +2408,7 @@ export function subscribeToSiteCollections(
               String(b.materialName || '')
             );
           });
-          callbacks.onMaterials(list);
+          callbacks.onMaterials(list, snapMeta(snapshot));
         },
         (err: any) => console.error('Materials listener error:', err)
       );
@@ -2418,6 +2424,7 @@ export function subscribeToSiteCollections(
         .doc(siteId)
         .collection('expenses')
         .onSnapshot(
+          { includeMetadataChanges: true },
           (snapshot: any) => {
             const list: ExpenseRecord[] = [];
             snapshot.forEach((doc: any) => {
@@ -2432,7 +2439,7 @@ export function subscribeToSiteCollections(
                 String(a.updatedAt || '')
               );
             });
-            callbacks.onExpenses?.(list);
+            callbacks.onExpenses?.(list, snapMeta(snapshot));
           },
           (err: any) => {
             if (callbacks.onExpensesError) {

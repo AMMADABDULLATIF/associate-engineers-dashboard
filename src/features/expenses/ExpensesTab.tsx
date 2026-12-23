@@ -11,13 +11,15 @@ import { useDebounce } from '../../hooks/useDebounce';
 import { usePagination } from '../../hooks/usePagination';
 import { getLocalTodayDate } from '../../services/storage';
 import type { ExpenseRecord } from '../../types';
+import { ExpenseDetailView } from './ExpenseDetailView';
 import { ExpenseEditor } from './ExpenseEditor';
 
 export const ExpensesTab: React.FC = () => {
-  const { expenses, deleteExpenseEntry } = useApp();
+  const { expenses, deleteExpenseEntry, openLightbox } = useApp();
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<ExpenseRecord | null>(null);
+  const [viewingEntryId, setViewingEntryId] = useState<string | null>(null);
 
   const [search, setSearch] = useState('');
   const [filterDate, setFilterDate] = useState('');
@@ -28,12 +30,17 @@ export const ExpensesTab: React.FC = () => {
   const todayDate = getLocalTodayDate();
   const currentMonthPrefix = todayDate.slice(0, 7);
 
+  const ledgerExpenses = useMemo(
+    () => expenses.filter((ex) => ex.recordType !== 'photo'),
+    [expenses]
+  );
+
   const kpis = useMemo(() => {
     let todayTotal = 0;
     let monthTotal = 0;
     let grandTotal = 0;
 
-    expenses.forEach((ex) => {
+    ledgerExpenses.forEach((ex) => {
       const amt = Number(ex.amount) || 0;
       grandTotal += amt;
       if (ex.date === todayDate) {
@@ -48,13 +55,13 @@ export const ExpensesTab: React.FC = () => {
       todayTotal: Math.round(todayTotal * 100) / 100,
       monthTotal: Math.round(monthTotal * 100) / 100,
       grandTotal: Math.round(grandTotal * 100) / 100,
-      totalCount: expenses.length,
+      totalCount: ledgerExpenses.length,
     };
-  }, [expenses, todayDate, currentMonthPrefix]);
+  }, [ledgerExpenses, todayDate, currentMonthPrefix]);
 
   const filteredExpenses = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
-    const list = expenses.filter((ex) => {
+    const list = ledgerExpenses.filter((ex) => {
       if (filterDate && ex.date !== filterDate) return false;
       if (categoryFilter && (ex.category || '') !== categoryFilter) {
         return false;
@@ -78,7 +85,7 @@ export const ExpensesTab: React.FC = () => {
     });
 
     return list;
-  }, [expenses, debouncedSearch, filterDate, categoryFilter, modeFilter]);
+  }, [ledgerExpenses, debouncedSearch, filterDate, categoryFilter, modeFilter]);
 
   const filteredTotal = useMemo(
     () =>
@@ -108,9 +115,22 @@ export const ExpensesTab: React.FC = () => {
     modeFilter,
   ]);
 
+  const viewingEntry = useMemo(
+    () =>
+      viewingEntryId
+        ? ledgerExpenses.find((ex) => ex.id === viewingEntryId) || null
+        : null,
+    [ledgerExpenses, viewingEntryId]
+  );
+
   const openEditor = (entry: ExpenseRecord | null) => {
     setEditingEntry(entry);
     setEditorOpen(true);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const openDetailView = (entry: ExpenseRecord) => {
+    setViewingEntryId(entry.id);
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
@@ -130,6 +150,24 @@ export const ExpensesTab: React.FC = () => {
             setEditorOpen(false);
             setEditingEntry(null);
             window.scrollTo({ top: 0, behavior: 'auto' });
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (viewingEntry) {
+    return (
+      <div id="tab-content-expenses" className="space-y-6">
+        <ExpenseDetailView
+          entry={viewingEntry}
+          onClose={() => {
+            setViewingEntryId(null);
+            window.scrollTo({ top: 0, behavior: 'auto' });
+          }}
+          onEdit={(entry) => openEditor(entry)}
+          onDelete={(expenseId) => {
+            void deleteExpenseEntry(expenseId);
           }}
         />
       </div>
@@ -325,12 +363,12 @@ export const ExpensesTab: React.FC = () => {
               <div className="ae-sub-card py-10 px-4 text-center text-[var(--ae-text-muted)]">
                 <i className="fa-solid fa-wallet text-3xl mb-3 opacity-60 ae-icon-polished" />
                 <p className="font-semibold text-sm text-[var(--ae-text)]">
-                  {expenses.length === 0
+                  {ledgerExpenses.length === 0
                     ? 'No cash expenses recorded yet.'
                     : 'No expenses match your search or filters.'}
                 </p>
                 <p className="text-xs mt-1">
-                  {expenses.length === 0
+                  {ledgerExpenses.length === 0
                     ? 'Click "Add Expense" above to log your first daily site kharch.'
                     : 'Click "Clear" to reset filters and view all expense records.'}
                 </p>
@@ -361,7 +399,20 @@ export const ExpensesTab: React.FC = () => {
                               {ex.date}
                             </td>
                             <td className="font-semibold text-[var(--ae-text)]">
-                              <div>{ex.title}</div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span>{ex.title}</span>
+                                {Array.isArray(ex.images) && ex.images.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openLightbox(ex.images || [], 0)}
+                                    className="ae-tag ae-tag-coral-soft !py-0.5 !px-2 text-[10px] cursor-pointer"
+                                    title="View attached bill photos"
+                                  >
+                                    <i className="fa-solid fa-images ae-icon-polished" />
+                                    <span>{ex.images.length}</span>
+                                  </button>
+                                )}
+                              </div>
                               {ex.remarks && (
                                 <div className="text-[11px] text-[var(--ae-text-muted)] italic font-normal mt-0.5">
                                   {ex.remarks}
@@ -392,9 +443,19 @@ export const ExpensesTab: React.FC = () => {
                               <div className="inline-flex items-center gap-1.5">
                                 <button
                                   type="button"
+                                  onClick={() => openDetailView(ex)}
+                                  className="ae-icon-circle-btn !w-8 !h-8 hover:!text-[var(--ae-coral)]"
+                                  title="View Expense Details"
+                                  aria-label="View Expense Details"
+                                >
+                                  <i className="fa-solid fa-eye text-xs ae-icon-polished" />
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => openEditor(ex)}
                                   className="ae-icon-circle-btn ae-btn-edit !w-8 !h-8"
                                   title="Edit Expense"
+                                  aria-label="Edit Expense"
                                 >
                                   <i className="fa-solid fa-pen-to-square text-xs ae-icon-polished" />
                                 </button>
@@ -403,6 +464,7 @@ export const ExpensesTab: React.FC = () => {
                                   onClick={() => deleteExpenseEntry(ex.id)}
                                   className="ae-icon-circle-btn ae-btn-delete !w-8 !h-8 hover:!text-[var(--ae-rose)]"
                                   title="Delete Expense"
+                                  aria-label="Delete Expense"
                                 >
                                   <i className="fa-solid fa-trash-can text-xs ae-icon-polished" />
                                 </button>
@@ -447,9 +509,19 @@ export const ExpensesTab: React.FC = () => {
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
+                              onClick={() => openDetailView(ex)}
+                              className="ae-icon-circle-btn !w-8 !h-8 hover:!text-[var(--ae-coral)]"
+                              title="View Expense Details"
+                              aria-label="View Expense Details"
+                            >
+                              <i className="fa-solid fa-eye text-xs ae-icon-polished" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => openEditor(ex)}
                               className="ae-icon-circle-btn ae-btn-edit !w-8 !h-8"
                               title="Edit Expense"
+                              aria-label="Edit Expense"
                             >
                               <i className="fa-solid fa-pen-to-square text-xs ae-icon-polished" />
                             </button>
@@ -458,6 +530,7 @@ export const ExpensesTab: React.FC = () => {
                               onClick={() => deleteExpenseEntry(ex.id)}
                               className="ae-icon-circle-btn ae-btn-delete !w-8 !h-8 hover:!text-[var(--ae-rose)]"
                               title="Delete Expense"
+                              aria-label="Delete Expense"
                             >
                               <i className="fa-solid fa-trash-can text-xs ae-icon-polished" />
                             </button>
@@ -472,9 +545,22 @@ export const ExpensesTab: React.FC = () => {
                             </strong>
                             {ex.remarks ? ` · ${ex.remarks}` : ''}
                           </span>
-                          <span className="font-bold text-[var(--ae-coral-text)] tabular-nums ml-auto">
-                            Rs. {(Number(ex.amount) || 0).toLocaleString()}
-                          </span>
+                          <div className="flex items-center gap-2 ml-auto">
+                            {Array.isArray(ex.images) && ex.images.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => openLightbox(ex.images || [], 0)}
+                                className="ae-tag ae-tag-coral-soft !py-0.5 !px-2 text-[10px] cursor-pointer"
+                                title="View attached bill photos"
+                              >
+                                <i className="fa-solid fa-images ae-icon-polished" />
+                                <span>{ex.images.length}</span>
+                              </button>
+                            )}
+                            <span className="font-bold text-[var(--ae-coral-text)] tabular-nums">
+                              Rs. {(Number(ex.amount) || 0).toLocaleString()}
+                            </span>
+                          </div>
                         </div>
                       </div>
                     );

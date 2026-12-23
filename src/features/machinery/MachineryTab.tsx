@@ -64,8 +64,8 @@ export const MachineryTab: React.FC = () => {
                   Machinery &amp; Heavy Equipment Log
                 </h3>
                 <p className="text-xs text-[var(--ae-text-muted)] mt-0.5">
-                  Track working hours and fuel consumption synced live with
-                  Firebase
+                  Track working hours and fuel consumption synced live with the
+                  cloud
                 </p>
               </div>
             </div>

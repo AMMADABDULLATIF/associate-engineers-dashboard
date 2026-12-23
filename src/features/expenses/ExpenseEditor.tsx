@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { DateInput } from '../../components/common/DateInput';
 import {
   EXPENSE_CATEGORIES,
@@ -7,6 +7,7 @@ import {
   QUICK_EXPENSE_PRESETS,
 } from '../../constants/defaults';
 import { useApp } from '../../context/AppContext';
+import { compressImageFile } from '../../services/imageUtils';
 import { getLocalTodayDate } from '../../services/storage';
 import type { ExpenseRecord } from '../../types';
 
@@ -24,6 +25,8 @@ export const ExpenseEditor: React.FC<ExpenseEditorProps> = ({
     saveExpenseEntry,
     setFormDirty,
     setPageHeaderOverride,
+    openLightbox,
+    adjustImageReads,
     showToast,
   } = useApp();
   const isEditing = Boolean(entry);
@@ -43,6 +46,11 @@ export const ExpenseEditor: React.FC<ExpenseEditorProps> = ({
   );
   const [paidBy, setPaidBy] = useState<string>(() => entry?.paidBy || '');
   const [remarks, setRemarks] = useState<string>(() => entry?.remarks || '');
+  const [images, setImages] = useState<string[]>(() =>
+    Array.isArray(entry?.images) ? [...entry.images] : []
+  );
+  const [photosOpen, setPhotosOpen] = useState(true);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setFormDirty('expense-form', true);
@@ -68,6 +76,51 @@ export const ExpenseEditor: React.FC<ExpenseEditorProps> = ({
       ? Math.round(parsedAmount * 100) / 100
       : 0;
 
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    if (!files.length) return;
+
+    const remainingSlots = Math.max(0, 4 - images.length);
+    if (remainingSlots === 0) {
+      showToast('Maximum 4 bill photos per expense entry.');
+      if (e.target) e.target.value = '';
+      return;
+    }
+
+    const batch = files.slice(0, remainingSlots);
+    adjustImageReads(1);
+    showToast(
+      batch.length === 1
+        ? 'Optimizing bill photo...'
+        : `Optimizing ${batch.length} bill photos...`
+    );
+
+    try {
+      for (let i = 0; i < batch.length; i++) {
+        try {
+          const compressed = await compressImageFile(batch[i], 1280, 1280, 0.75);
+          if (compressed) {
+            setImages((prev) => [...prev, compressed]);
+          }
+        } catch (err) {
+          console.error('Expense photo compression error:', err);
+        }
+      }
+      setPhotosOpen(true);
+    } finally {
+      adjustImageReads(-1);
+      if (e.target) e.target.value = '';
+    }
+  };
+
+  const handleRemoveImage = (index: number) => {
+    const confirmed = window.confirm(
+      'Are you sure you want to remove this bill photo?'
+    );
+    if (!confirmed) return;
+    setImages((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanTitle = title.trim();
@@ -90,6 +143,8 @@ export const ExpenseEditor: React.FC<ExpenseEditorProps> = ({
       paymentMode: paymentMode.trim() || 'Cash',
       paidBy: paidBy.trim(),
       remarks: remarks.trim(),
+      recordType: 'expense',
+      images,
       ...(activeSite?.id ? { siteId: activeSite.id } : {}),
       ...(activeSite?.name ? { siteName: activeSite.name } : {}),
       ...(entry?.supervisor ? { supervisor: entry.supervisor } : {}),
@@ -332,11 +387,95 @@ export const ExpenseEditor: React.FC<ExpenseEditorProps> = ({
           </div>
         </div>
 
+        {/* Receipt / Bill Photos Section */}
+        <div className="ae-sub-card p-4 sm:p-5">
+          <div className="flex justify-between items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setPhotosOpen((prev) => !prev)}
+              className="flex items-center gap-2.5 text-left cursor-pointer group"
+            >
+              <i
+                className={`fa-solid ${
+                  photosOpen ? 'fa-chevron-up' : 'fa-chevron-down'
+                } text-xs text-[var(--ae-text-muted)] group-hover:text-[var(--ae-coral)] transition`}
+              />
+              <h3 className="font-bold text-[var(--ae-text)] text-sm sm:text-base">
+                Bill / Receipt Photos
+              </h3>
+              <span className="ae-count-badge">{images.length}</span>
+            </button>
+
+            <label className="ae-btn-white !min-h-[34px] !h-[34px] !px-3.5 text-xs cursor-pointer">
+              <i className="fa-solid fa-upload text-[var(--ae-coral)] ae-icon-polished" />
+              <span>Select Photos</span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                id="expense-form-images-input"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={handleImageUpload}
+              />
+            </label>
+          </div>
+
+          {photosOpen && (
+            <div
+              id="expense-form-images-preview"
+              className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 mt-4 pt-4 border-t border-[var(--ae-border)]"
+            >
+              {images.length === 0 ? (
+                <p className="text-xs text-[var(--ae-text-muted)] col-span-full py-1">
+                  No bill photos attached yet.
+                </p>
+              ) : (
+                images.map((imgSrc, idx) => (
+                  <div
+                    key={idx}
+                    className="relative group ae-flow-card overflow-hidden h-28"
+                  >
+                    <img
+                      src={imgSrc}
+                      alt={`Bill photo ${idx + 1}`}
+                      decoding="async"
+                      className="w-full h-full object-cover cursor-zoom-in"
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Open bill photo ${idx + 1}`}
+                      onClick={() => openLightbox(images, idx)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openLightbox(images, idx);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveImage(idx);
+                      }}
+                      className="ae-btn-delete absolute top-1.5 right-1.5 bg-[var(--ae-rose)] hover:brightness-110 text-white w-6 h-6 rounded-full text-xs flex items-center justify-center shadow transition cursor-pointer"
+                      title="Remove Photo"
+                      aria-label="Remove Photo"
+                    >
+                      <i className="fa-solid fa-xmark ae-icon-polished" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-[var(--ae-border)]">
           <p className="text-xs text-[var(--ae-text-muted)] flex items-center gap-2">
             <i className="fa-solid fa-cloud-arrow-up text-[var(--ae-coral)] ae-icon-polished" />
             <span>
-              Saved instantly on this device and synced live with Firebase when
+              Saved instantly on this device and synced live with the cloud when
               online.
             </span>
           </p>
